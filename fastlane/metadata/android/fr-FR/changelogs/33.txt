@@ -1,0 +1,3 @@
+- Plan : toucher un arrêt qui a plusieurs repères (Toutes Joies, Facultés…) entoure le repère touché et met en avant les directions qui partent de ce côté
+- Plan : l'arrêt ouvert est conservé quand Android ferme l'application en arrière-plan, plus de panneau d'arrêt vide au retour
+- Plan : toucher la carte en dehors des arrêts désélectionne l'arrêt et ferme son panneau

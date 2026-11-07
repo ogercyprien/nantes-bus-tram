@@ -31,8 +31,8 @@ android {
         // Base code: every APK's real versionCode is `versionCode * 10 + ABI digit` (see ABI_DIGITS
         // and the androidComponents block below), so this literal is what F-Droid's
         // VercodeOperation reads as %c.
-        versionCode = 2
-        versionName = "1.0.1"
+        versionCode = 3
+        versionName = "1.0.2"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
