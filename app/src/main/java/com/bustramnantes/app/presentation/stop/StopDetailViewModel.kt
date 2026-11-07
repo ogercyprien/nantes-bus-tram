@@ -69,7 +69,7 @@ private val PARIS: TimeZone = TimeZone.of("Europe/Paris")
  */
 @HiltViewModel
 class StopDetailViewModel @Inject constructor(
-    savedStateHandle: SavedStateHandle,
+    private val savedStateHandle: SavedStateHandle,
     private val stopRepository: StopRepository,
     private val favoriteRepository: FavoriteRepository,
     private val getStopTimetableUseCase: GetStopTimetableUseCase,
@@ -84,8 +84,10 @@ class StopDetailViewModel @Inject constructor(
     // The stop currently shown. A `var` (not a nav-arg `val`) so this same ViewModel can be
     // *re-targeted* at a different stop via [selectStop] - which is how the Map screen reuses one
     // instance as the user taps around, instead of a leaking per-stop instance. The dialog entry
-    // points still seed it once from the `stopId` route arg below.
-    private var currentStopId: String = savedStateHandle.get<String>("stopId").orEmpty()
+    // points still seed it once from the `stopId` route arg below. [selectStop] writes the stop back
+    // under that key (with its focus): the handle outlives the process, so a Map tab killed in the
+    // background comes back on the stop its sheet was open on (see [saveSelection]).
+    private var currentStopId: String = savedStateHandle.get<String>(KEY_STOP_ID).orEmpty()
     private var focusedLineId: String? = savedStateHandle["lineId"]
     private var focusedDirection: String? = savedStateHandle["direction"]
 
@@ -102,6 +104,8 @@ class StopDetailViewModel @Inject constructor(
             stopId = currentStopId,
             focusedLineId = focusedLineId,
             focusedDirection = focusedDirection,
+            focusedDirections = savedStateHandle.get<ArrayList<String>>(KEY_FOCUS).orEmpty()
+                .mapNotNull(::decodeFocus).toSet(),
             favoriteDialog = editFavoriteIdArg?.let { FavoriteDialog.Edit(it, fromManage = false) },
         ),
     )
@@ -151,9 +155,11 @@ class StopDetailViewModel @Inject constructor(
         if (stopId.isBlank()) return
         if (stopId == currentStopId && _uiState.value.stop != null) {
             _uiState.update { it.copy(focusedDirections = focus) }
+            saveSelection(stopId, focus)
             return
         }
         currentStopId = stopId
+        saveSelection(stopId, focus)
         focusedLineId = null
         focusedDirection = null
         timetablePollingJob?.cancel()
@@ -172,11 +178,22 @@ class StopDetailViewModel @Inject constructor(
     /** Clears the current selection and stops polling - the Map calls this when its sheet is hidden. */
     fun clearSelection() {
         currentStopId = ""
+        saveSelection("", emptySet())
         timetablePollingJob?.cancel()
         timetablePollingJob = null
         servedLines = emptyList()
         lastDepartures = emptyList()
         _uiState.value = StopDetailUiState(stopId = "", isLoadingStop = false, linesById = _uiState.value.linesById)
+    }
+
+    /**
+     * Keeps the Map's selection in the [SavedStateHandle], which Android saves with the activity: when
+     * the process is killed in the background, the sheet comes back open (its state is saved too) and
+     * this ViewModel, created anew, must come back on the same stop rather than leave it empty.
+     */
+    private fun saveSelection(stopId: String, focus: Set<LineDirection>) {
+        savedStateHandle[KEY_STOP_ID] = stopId
+        savedStateHandle[KEY_FOCUS] = focus.mapTo(ArrayList()) { "${it.lineId}$FOCUS_SEPARATOR${it.direction}" }
     }
 
     fun onEvent(event: StopDetailEvent) {
@@ -476,5 +493,15 @@ class StopDetailViewModel @Inject constructor(
             prefillTarget = target,
         )
         viewModelScope.launch { _effects.emit(StopDetailEffect.NavigateToSearch(route)) }
+    }
+
+    private companion object {
+        /** The route arg, rewritten by [saveSelection]. */
+        const val KEY_STOP_ID = "stopId"
+        const val KEY_FOCUS = "mapFocusedDirections"
+        const val FOCUS_SEPARATOR = '|'
+
+        fun decodeFocus(saved: String): LineDirection? =
+            saved.split(FOCUS_SEPARATOR).takeIf { it.size == 2 }?.let { LineDirection(it[0], it[1]) }
     }
 }

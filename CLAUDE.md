@@ -337,6 +337,9 @@ changing a rule, and keep it in step with the code.**
   `var`) so the map reuses ONE instance across taps — no per-stop instance leak / no piling-up 30s
   pollers. Dialog entry points still seed it once from the `stopId` route arg. (The `lowered` route
   arg + transparent-scrim path is now dormant — kept but unused after the BottomSheetScaffold move.)
+  Its selection (stop + focused directions) is written to its `SavedStateHandle`, so a Map tab killed
+  in the background comes back with the sheet on the same stop (`MapScreen` then puts the ring and
+  the camera back on it); a sheet left open with no stop behind it (none, or not found) is hidden.
 
 ## Favorites (Stop Detail star)
 - No favorite at the stop: the star ("Mettre en favori") opens the picker (`FavoriteGranularityDialog`,

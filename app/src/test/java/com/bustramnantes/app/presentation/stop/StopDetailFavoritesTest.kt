@@ -7,6 +7,7 @@ import com.bustramnantes.app.domain.model.Disruption
 import com.bustramnantes.app.domain.model.Favorite
 import com.bustramnantes.app.domain.model.FavoriteType
 import com.bustramnantes.app.domain.model.Line
+import com.bustramnantes.app.domain.model.LineDirection
 import com.bustramnantes.app.domain.model.Stop
 import com.bustramnantes.app.domain.model.TransportMode
 import com.bustramnantes.app.domain.repository.DisruptionRepository
@@ -40,7 +41,8 @@ import org.junit.Test
 /**
  * The star's dialogs: no favorite -> straight to "Ajouter"; otherwise "Favoris à …" with Modifier
  * (rewrites in place: same id and Home position) / Retirer (undoable, back at its position) / Ajouter;
- * Home's "Modifier" lands straight on the editor. Plus the picker's starting choice and duplicates.
+ * Home's "Modifier" lands straight on the editor. Plus the picker's starting choice and duplicates,
+ * and the Map's selection surviving the process (it is kept in the SavedStateHandle).
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class StopDetailFavoritesTest {
@@ -108,8 +110,12 @@ class StopDetailFavoritesTest {
         override suspend fun refreshIfStale() = Unit
     }
 
-    private fun viewModel(repo: InMemoryFavorites, editFavoriteId: String? = null) = StopDetailViewModel(
-        savedStateHandle = SavedStateHandle(mapOf("stopId" to stopId, "editFavoriteId" to editFavoriteId)),
+    private fun viewModel(
+        repo: InMemoryFavorites,
+        editFavoriteId: String? = null,
+        savedStateHandle: SavedStateHandle = SavedStateHandle(mapOf("stopId" to stopId, "editFavoriteId" to editFavoriteId)),
+    ) = StopDetailViewModel(
+        savedStateHandle = savedStateHandle,
         stopRepository = stopRepository,
         favoriteRepository = repo,
         getStopTimetableUseCase = GetStopTimetableUseCase(boards),
@@ -126,6 +132,25 @@ class StopDetailFavoritesTest {
 
     private fun chosen(type: FavoriteType, line: String? = null, dir: String? = null) =
         StopDetailEvent.FavoriteGranularityChosen(type, line, line?.substringAfterLast(':'), "00A3E0", "FFFFFF", dir, dir?.let { "Dir $it" })
+
+    @Test
+    fun `the map's selection comes back in a ViewModel recreated over the saved state`() {
+        // The Map's instance starts empty, then the user taps a stop (one side of it).
+        val handle = SavedStateHandle()
+        val focus = setOf(LineDirection("FR_NAOLIB:Line:C6", "0"))
+        viewModel(InMemoryFavorites(emptyList()), savedStateHandle = handle).selectStop(stopId, focus)
+
+        // Process killed in the background: a new ViewModel over the restored handle.
+        val restored = viewModel(InMemoryFavorites(emptyList()), savedStateHandle = handle)
+        assertEquals(stopId, restored.uiState.value.stopId)
+        assertEquals(focus, restored.uiState.value.focusedDirections)
+
+        // Dismissed: nothing comes back.
+        restored.clearSelection()
+        val cleared = viewModel(InMemoryFavorites(emptyList()), savedStateHandle = handle)
+        assertEquals("", cleared.uiState.value.stopId)
+        assertEquals(emptySet<LineDirection>(), cleared.uiState.value.focusedDirections)
+    }
 
     @Test
     fun `without a favorite the star opens the add picker directly`() {

@@ -321,6 +321,27 @@ fun MapScreen(
         mapBackStackEntry.savedStateHandle[Screen.Map.PRESELECT_STOP_ID_KEY] = null
     }
 
+    // Back from a process killed in the background: the sheet's state is saved with the activity, so it
+    // comes back open, and so does the stop it showed (StopDetailViewModel keeps it in its
+    // SavedStateHandle) - but not this screen's ring and camera. Put them back on that stop once it
+    // is loaded and the map is up (no selection here yet = nothing was tapped since the restore).
+    LaunchedEffect(stopDetailUiState.stop, mapLibreMap) {
+        val stop = stopDetailUiState.stop ?: return@LaunchedEffect
+        val map = mapLibreMap ?: return@LaunchedEffect
+        if (selection != null) return@LaunchedEffect
+        selection = MapSelection(stop, null, WebMercator.x(stop.lon), WebMercator.y(stop.lat))
+        map.moveCamera(CameraUpdateFactory.newLatLngZoom(LatLng(stop.lat, stop.lon), FOCUSED_ZOOM))
+    }
+
+    // Never leave an empty sheet up: an open sheet with no stop behind it (restored open while its
+    // stop was not, or the stop gone from a newer network) is hidden, which clears the selection.
+    LaunchedEffect(stopDetailUiState.stopId, stopDetailUiState.stopNotFound, sheetState.bottomSheetState.currentValue) {
+        val noStop = stopDetailUiState.stopId.isBlank() || stopDetailUiState.stopNotFound
+        if (noStop && sheetState.bottomSheetState.currentValue != SheetValue.Hidden) {
+            sheetState.bottomSheetState.hide()
+        }
+    }
+
     // Raise the sheet to its peek whenever a stop becomes selected. Keyed on the stop id so it runs
     // *after* the sheet content for that stop has been composed (its anchors exist), which the earlier
     // imperative call raced ahead of - leaving the sheet stuck Hidden (a blank map).
