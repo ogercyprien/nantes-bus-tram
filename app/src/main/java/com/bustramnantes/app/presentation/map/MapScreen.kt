@@ -43,6 +43,7 @@ import androidx.core.content.ContextCompat
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
+import com.bustramnantes.app.domain.model.LineDirection
 import com.bustramnantes.app.domain.model.Stop
 import com.bustramnantes.app.presentation.common.components.OfflineAwareContent
 import com.bustramnantes.app.presentation.common.map.NaolibMapView
@@ -57,6 +58,7 @@ import com.bustramnantes.app.presentation.map.components.MapSearchBar
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import com.bustramnantes.transit.lines.LineMap
 import com.bustramnantes.transit.lines.MapRoute
 import com.bustramnantes.transit.lines.WebMercator
 import kotlin.math.roundToInt
@@ -70,6 +72,12 @@ import org.maplibre.android.location.modes.RenderMode
 import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.Style
 import org.maplibre.android.style.sources.GeoJsonSource
+
+/**
+ * What the map's ring marks: [stop], on the marker of StopPlace [stopPlaceId] (any member's when
+ * null) nearest ([x], [y]) (Web Mercator) - the tapped marker, found again in each zoom's layout.
+ */
+private class MapSelection(val stop: Stop, val stopPlaceId: String?, val x: Double, val y: Double)
 
 private const val DEFAULT_ZOOM = 12.0
 private const val FOCUSED_ZOOM = 16.0
@@ -155,6 +163,8 @@ fun MapScreen(
     // What the line map currently shows: the routes its layers were built for, and its stop markers.
     var lineMapRoutes by remember { mutableStateOf<List<MapRoute>?>(null) }
     var markerStops by remember { mutableStateOf<Set<String>>(emptySet()) }
+    // The layout on screen: its markers answer taps and carry the ring.
+    var shownLayout by remember { mutableStateOf<LineMap?>(null) }
 
     var mapLibreMap by remember { mutableStateOf<MapLibreMap?>(null) }
     var style by remember { mutableStateOf<Style?>(null) }
@@ -162,16 +172,20 @@ fun MapScreen(
     var locationComponentActivated by remember { mutableStateOf(false) }
     // The last stop the user opened, kept highlighted on the map (a colored ring) even after the
     // sheet is dismissed, so it's easy to see which one was just looked up.
-    var selectedStop by remember { mutableStateOf<Stop?>(null) }
+    var selection by remember { mutableStateOf<MapSelection?>(null) }
 
     // Selects a stop: highlight ring + center camera + re-point the in-screen Stop Detail sheet at it.
     // No navigation - the sheet lives in this screen. The sheet is *raised* by a separate effect keyed
     // on the selected stop id (so it animates only once the sheet content actually exists - see below).
-    fun selectStopOnMap(stop: Stop) {
-        selectedStop = stop
-        stopDetailViewModel.selectStop(stop.id)
+    // [marker]: the line-map marker tapped, when the stop has several (see [StopMarkerPick]); the ring
+    // and the camera go to it, and [focus] lists the directions boarding there.
+    fun selectStopOnMap(stop: Stop, marker: LineMap.StopMarker? = null, focus: Set<LineDirection> = emptySet()) {
+        val lat = marker?.let { WebMercator.lat(it.y) } ?: stop.lat
+        val lon = marker?.let { WebMercator.lon(it.x) } ?: stop.lon
+        selection = MapSelection(stop, marker?.stopId, WebMercator.x(lon), WebMercator.y(lat))
+        stopDetailViewModel.selectStop(stop.id, focus)
         mapLibreMap?.animateCamera(
-            CameraUpdateFactory.newLatLngZoom(LatLng(stop.lat, stop.lon), FOCUSED_ZOOM),
+            CameraUpdateFactory.newLatLngZoom(LatLng(lat, lon), FOCUSED_ZOOM),
             CAMERA_ANIM_MS,
         )
     }
@@ -208,7 +222,7 @@ fun MapScreen(
         // The lines go below these two layers: see the effect keyed on the line map further down.
         // Selected-stop halo is added BEFORE the stops layer so the white stop dot draws on top
         // of its highlight ring (the ring surrounds the dot rather than covering it).
-        loadedStyle.addSource(MapStyleIds.selectedStopSource(selectedStop))
+        loadedStyle.addSource(MapStyleIds.selectedStopSource(selection?.stop))
         loadedStyle.addLayer(MapStyleIds.selectedStopLayer())
         loadedStyle.addSource(MapStyleIds.stopsGeoJsonSource(latestStops))
         loadedStyle.addLayer(MapStyleIds.stopsCircleLayer())
@@ -228,14 +242,21 @@ fun MapScreen(
                 screenPoint.x + tapTolerancePx,
                 screenPoint.y + tapTolerancePx,
             )
-            val tappedFeature = map.queryRenderedFeatures(
-                tapBox, MapStyleIds.LAYER_STOPS, LineMapLayers.LAYER_DOTS, LineMapLayers.LAYER_DASH,
-            ).firstOrNull()
             // Both the line map's markers and the fallback dots carry a StopPlace id; a merged stop
-            // answers to any of its members' ids.
-            val tappedStopId = tappedFeature?.getStringProperty(MapStyleIds.STOP_PROPERTY_ID)
+            // answers to any of its members' ids. A stop can have several markers (a StopPlace split
+            // across streets, merged same-name StopPlaces): the one nearest the finger is the one meant.
+            val tappedIds = map.queryRenderedFeatures(
+                tapBox, MapStyleIds.LAYER_STOPS, LineMapLayers.LAYER_DOTS, LineMapLayers.LAYER_DASH,
+            ).mapNotNullTo(LinkedHashSet()) { it.getStringProperty(MapStyleIds.STOP_PROPERTY_ID) }
+            val layout = shownLayout
+            val marker = layout?.let {
+                StopMarkerPick.nearest(it.stops, tappedIds, WebMercator.x(latLng.longitude), WebMercator.y(latLng.latitude))
+            }
+            val tappedStopId = marker?.stopId ?: tappedIds.firstOrNull()
             val tappedStop = tappedStopId?.let { id -> latestStops.firstOrNull { it.id == id || id in it.memberIds } }
-            if (tappedStop != null) {
+            if (tappedStop != null && marker != null && layout != null) {
+                scope.launch { selectStopOnMap(tappedStop, marker, viewModel.directionsAtMarker(marker, layout.stops)) }
+            } else if (tappedStop != null) {
                 selectStopOnMap(tappedStop)
             } else {
                 // Tap on empty map -> dismiss the sheet (reveals the whole map).
@@ -261,6 +282,7 @@ fun MapScreen(
         }
         LineMapLayers.show(s, rendered)
         markerStops = rendered.markerStops
+        shownLayout = layout
     }
 
     // Stop dots for the stops the line map has no marker for (served only by lines it doesn't draw:
@@ -273,12 +295,16 @@ fun MapScreen(
     }
 
     // Move the highlight ring to whichever stop was last opened (persists after the sheet closes): on
-    // its marker on the lines when the line map has one, else at the stop's position.
-    LaunchedEffect(style, selectedStop, markerStops, zoomBucket) {
-        val stop = selectedStop
-        val marker = stop?.let { st ->
-            uiState.lineMaps?.takeIf { markerStops.isNotEmpty() }?.layoutFor(zoomBucket)?.stops?.firstOrNull { it.stopId in st.memberIds }
+    // its marker on the lines when the line map has one, else at the stop's position. Of a stop's
+    // markers, the one nearest the selection's point (the tapped marker, at this zoom's layout).
+    LaunchedEffect(style, selection, shownLayout) {
+        val sel = selection
+        val markers = shownLayout?.stops.orEmpty()
+        val marker = sel?.let {
+            StopMarkerPick.nearest(markers, setOfNotNull(it.stopPlaceId), it.x, it.y)
+                ?: StopMarkerPick.nearest(markers, it.stop.memberIds.toSet(), it.x, it.y)
         }
+        val stop = sel?.stop
         val ring = if (stop != null && marker != null) stop.copy(lat = WebMercator.lat(marker.y), lon = WebMercator.lon(marker.x)) else stop
         style?.getSourceAs<GeoJsonSource>(MapStyleIds.SOURCE_SELECTED_STOP)
             ?.setGeoJson(MapStyleIds.stopsToFeatureCollection(listOfNotNull(ring)))

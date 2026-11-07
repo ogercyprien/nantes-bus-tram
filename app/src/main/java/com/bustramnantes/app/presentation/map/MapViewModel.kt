@@ -4,9 +4,11 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.bustramnantes.app.data.network.LineMapRepository
 import com.bustramnantes.app.domain.model.Line
+import com.bustramnantes.app.domain.model.LineDirection
 import com.bustramnantes.app.domain.repository.FavoriteRepository
 import com.bustramnantes.app.domain.repository.LineRepository
 import com.bustramnantes.app.domain.repository.StopRepository
+import com.bustramnantes.transit.lines.LineMap
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.Job
@@ -85,6 +87,16 @@ class MapViewModel @Inject constructor(
             val name = stopRepository.getStopById(stopId)?.name ?: return@launch
             _uiState.update { it.copy(preselectStopId = stopId, searchQuery = name) }
         }
+    }
+
+    /**
+     * The line directions to focus in the sheet for a tap on [marker] (see [StopMarkerPick.directionsAt]):
+     * empty unless its StopPlace has several markers in [markers].
+     */
+    suspend fun directionsAtMarker(marker: LineMap.StopMarker, markers: List<LineMap.StopMarker>): Set<LineDirection> {
+        if (markers.count { it.stopId == marker.stopId } < 2) return emptySet()
+        val quays = runCatching { stopRepository.getStopPlaceQuays(marker.stopId) }.getOrDefault(emptyList())
+        return StopMarkerPick.directionsAt(marker, markers, quays)
     }
 
     fun onEvent(event: MapEvent) {

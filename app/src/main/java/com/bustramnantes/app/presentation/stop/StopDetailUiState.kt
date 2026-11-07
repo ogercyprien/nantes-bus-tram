@@ -4,6 +4,7 @@ import com.bustramnantes.app.domain.model.Disruption
 import com.bustramnantes.app.domain.model.Favorite
 import com.bustramnantes.app.domain.model.FavoriteType
 import com.bustramnantes.app.domain.model.Line
+import com.bustramnantes.app.domain.model.LineDirection
 import com.bustramnantes.app.domain.model.Stop
 import com.bustramnantes.app.domain.util.StopDisruptions
 
@@ -34,6 +35,12 @@ data class StopDetailUiState(
     val focusedLineId: String? = null,
     val focusedDirection: String? = null,
 
+    /**
+     * The map's pick on a stop split by direction (Toutes Joies): the line directions boarding at
+     * the tapped marker. Highlighted like [focusedLineId] and listed first; the rest of the stop follows.
+     */
+    val focusedDirections: Set<LineDirection> = emptySet(),
+
     val isLoadingDepartures: Boolean = true,
     val departureGroups: List<DepartureGroup> = emptyList(),
     val departuresErrorMessage: String? = null,
@@ -61,6 +68,24 @@ data class StopDetailUiState(
     val isSavingFavorite: Boolean = false,
 ) {
     val displayName: String get() = stop?.name ?: addressLabel ?: "Arrêt"
+
+    /** Whether [group]'s block is highlighted: the nav args' line (+ direction) or one of [focusedDirections]. */
+    fun isFocused(group: DepartureGroup): Boolean =
+        (group.lineId == focusedLineId && (focusedDirection == null || group.direction.code == focusedDirection)) ||
+            LineDirection(group.lineId, group.direction.code) in focusedDirections
+
+    /**
+     * The headsigns of [focusedDirections] ("Jonelière", or "Jonelière / Gare SNCF" when the lines
+     * of the tapped marker go different ways), for the header's "(direction …)"; null without focus.
+     */
+    val focusedDirectionLabel: String?
+        get() = departureGroups
+            .filter { LineDirection(it.lineId, it.direction.code) in focusedDirections }
+            .map { it.direction.name }
+            .filter { it.isNotBlank() }
+            .distinct()
+            .takeIf { it.isNotEmpty() }
+            ?.joinToString(" / ")
 
     val hasAnyFavorite: Boolean get() = favoritesForStop.isNotEmpty()
 

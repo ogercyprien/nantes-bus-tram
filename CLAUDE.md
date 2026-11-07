@@ -326,7 +326,13 @@ changing a rule, and keep it in step with the code.**
     scrim → the map stays pan/zoom-interactive beneath the sheet). Tapping a stop / a search result /
     a preselect calls `selectStopOnMap` → `StopDetailViewModel.selectStop(id)` + ring + camera +
     `partialExpand()`. Tapping empty map or dragging to `Hidden` → `clearSelection()` (stops polling;
-    ring persists). The map is full-screen (the old 0.4f "squish" was removed).
+    ring persists). A stop with several markers (a StopPlace split by direction, Toutes Joies, or by
+    line, Facultés; merged same-name StopPlaces) opens whole from any of them; the ring goes on the
+    marker nearest the finger (`StopMarkerPick`, found again in each zoom's layout). Split by
+    direction (a line boards at two markers), the directions boarding at the tapped side (its quays =
+    those nearest that marker) are highlighted, listed first and named in the header, "Toutes Joies
+    (direction …)" (`focusedDirections`).
+    The map is full-screen (the old 0.4f "squish" was removed).
 - `StopDetailViewModel` is **re-targetable** (`selectStop`/`clearSelection`; `currentStopId` is a
   `var`) so the map reuses ONE instance across taps — no per-stop instance leak / no piling-up 30s
   pollers. Dialog entry points still seed it once from the `stopId` route arg. (The `lowered` route

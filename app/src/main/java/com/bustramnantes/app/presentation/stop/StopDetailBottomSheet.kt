@@ -53,6 +53,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -274,8 +277,20 @@ private fun StopDetailSheetContent(
 @Composable
 private fun StopDetailHeader(uiState: StopDetailUiState) {
     Column {
+        // A stop split by direction (Toutes Joies), opened from one of its markers on the map:
+        // "(direction …)" of that side, smaller and grey like the direction under a favorite's stop name.
+        val direction = uiState.focusedDirectionLabel
+        val directionStyle = MaterialTheme.typography.titleSmall.toSpanStyle()
+            .copy(color = MaterialTheme.colorScheme.onSurfaceVariant)
         Text(
-            text = uiState.displayName,
+            text = if (direction == null) {
+                AnnotatedString(uiState.displayName)
+            } else {
+                buildAnnotatedString {
+                    append(uiState.displayName)
+                    withStyle(directionStyle) { append(" (direction $direction)") }
+                }
+            },
             style = MaterialTheme.typography.headlineSmall,
         )
         // Lines serving this stop, shown as colored badges (offline, from the local network).
@@ -415,14 +430,17 @@ private fun LazyListScope.departuresSection(
     when {
         // Blocks are known (from cache/online) - render them, each showing a spinner while the times
         // load, then filling all at once.
-        uiState.departureGroups.isNotEmpty() -> items(uiState.departureGroups, key = { it.groupKey }) { group ->
+        // The map's focus (a stop split by direction) puts the tapped side's blocks first.
+        uiState.departureGroups.isNotEmpty() -> items(
+            if (uiState.focusedDirections.isEmpty()) uiState.departureGroups else uiState.departureGroups.sortedByDescending(uiState::isFocused),
+            key = { it.groupKey },
+        ) { group ->
             // The theoretical-timetable button needs a loaded stop and a numeric direction code
             // (→ 1-based directionId). Hide it otherwise.
             val canOpenTimetable = uiState.stop != null && group.direction.code.toIntOrNull() != null
             DepartureGroupRow(
                 group = group,
-                isFocused = group.lineId == uiState.focusedLineId &&
-                    (uiState.focusedDirection == null || group.direction.code == uiState.focusedDirection),
+                isFocused = uiState.isFocused(group),
                 isLoadingTimes = uiState.isLoadingDepartures,
                 hasError = uiState.departuresErrorMessage != null,
                 hasDisruption = group.lineId in uiState.disruptedLineIds,

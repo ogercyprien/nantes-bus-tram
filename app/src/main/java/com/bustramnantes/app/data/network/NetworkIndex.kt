@@ -3,8 +3,10 @@ package com.bustramnantes.app.data.network
 import com.bustramnantes.app.data.repository.mergeDuplicateStops
 import com.bustramnantes.app.domain.model.Direction
 import com.bustramnantes.app.domain.model.Line
+import com.bustramnantes.app.domain.model.LineDirection
 import com.bustramnantes.app.domain.model.ServedLine
 import com.bustramnantes.app.domain.model.Stop
+import com.bustramnantes.app.domain.model.StopQuay
 import com.bustramnantes.app.domain.model.TransportMode
 import com.bustramnantes.transit.Route
 import com.bustramnantes.transit.RouteMode
@@ -102,6 +104,23 @@ class NetworkIndex(
                 transportMode = line.mode,
                 directions = directions.map { dir -> line.directionFor(dir) },
             )
+        }
+    }
+
+    /**
+     * The quays of one GTFS StopPlace ([stopPlaceId]: not a merged stop's other members), each with
+     * the line directions boardable there (terminus-aware, like [servedLines]). Empty for an unknown id.
+     */
+    fun stopPlaceQuays(stopPlaceId: String): List<StopQuay> {
+        val sp = network.stopPlaceIndex(stopPlaceId) ?: return emptyList()
+        return network.stopPlaces[sp].quays.map { q ->
+            val boarding = HashSet<LineDirection>()
+            val pairs = network.quayPatterns[q]
+            for (i in pairs.indices step 2) {
+                val pattern = network.patterns[pairs[i]]
+                if (pairs[i + 1] < pattern.quays.size - 1) boarding += LineDirection(lines[pattern.route].id, pattern.directionId.toString())
+            }
+            StopQuay(network.quayLat[q], network.quayLon[q], boarding)
         }
     }
 

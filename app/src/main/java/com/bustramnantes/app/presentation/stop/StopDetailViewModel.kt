@@ -9,6 +9,7 @@ import com.bustramnantes.app.domain.model.DepartureSource
 import com.bustramnantes.app.domain.model.StopBoard
 import com.bustramnantes.app.domain.model.Favorite
 import com.bustramnantes.app.domain.model.Line
+import com.bustramnantes.app.domain.model.LineDirection
 import com.bustramnantes.app.domain.model.ServedLine
 import com.bustramnantes.app.domain.model.Stop
 import com.bustramnantes.app.domain.repository.DisruptionRepository
@@ -141,9 +142,17 @@ class StopDetailViewModel @Inject constructor(
      * user taps around). Cancels the current polling, resets the sheet state, and reloads - so one
      * ViewModel instance serves every stop the user opens on the map (no per-stop instance leak, no
      * accumulating 30s pollers).
+     *
+     * [focus]: the line directions boarding at the marker the user tapped when the stop is split by
+     * direction ([StopDetailUiState.focusedDirections]); tapping the stop's other marker only
+     * moves the focus, the board stays.
      */
-    fun selectStop(stopId: String) {
-        if (stopId.isBlank() || (stopId == currentStopId && _uiState.value.stop != null)) return
+    fun selectStop(stopId: String, focus: Set<LineDirection> = emptySet()) {
+        if (stopId.isBlank()) return
+        if (stopId == currentStopId && _uiState.value.stop != null) {
+            _uiState.update { it.copy(focusedDirections = focus) }
+            return
+        }
         currentStopId = stopId
         focusedLineId = null
         focusedDirection = null
@@ -153,6 +162,7 @@ class StopDetailViewModel @Inject constructor(
         _uiState.value = StopDetailUiState(
             stopId = stopId,
             isLoadingStop = true,
+            focusedDirections = focus,
             favoritesForStop = allFavorites.filter { it.stopId == stopId },
             linesById = _uiState.value.linesById,
         )
