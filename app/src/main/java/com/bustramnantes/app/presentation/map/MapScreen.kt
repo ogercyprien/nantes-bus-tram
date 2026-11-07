@@ -101,8 +101,9 @@ private val STOP_SHEET_PEEK_HEIGHT = 300.dp
  * pan/zoom-interactive beneath the sheet - the user can drag the sheet to a peek, move the map, and
  * drag it back up. Tapping a stop marker / a search result / a "Voir sur la carte" preselect calls
  * [selectStopOnMap], which re-points the single reused [StopDetailViewModel] at that stop, moves the
- * highlight ring, animates the camera, and raises the sheet from `Hidden` to its peek. Tapping empty
- * map (or dragging the sheet to `Hidden`) dismisses it and stops polling; the highlight ring persists.
+ * highlight ring, animates the camera, and raises the sheet from `Hidden` to its peek. Tapping away
+ * from the stops unselects the stop: the ring goes and the sheet is hidden (polling stops). Dragging
+ * the sheet to `Hidden` (or Back) only dismisses it: the ring stays, to show what was looked up.
  * The map stays full-screen under the sheet (no split layout).
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -171,7 +172,8 @@ fun MapScreen(
     var hasCenteredOnUser by remember { mutableStateOf(false) }
     var locationComponentActivated by remember { mutableStateOf(false) }
     // The last stop the user opened, kept highlighted on the map (a colored ring) even after the
-    // sheet is dismissed, so it's easy to see which one was just looked up.
+    // sheet is dismissed, so it's easy to see which one was just looked up - until a tap away from
+    // the stops unselects it.
     var selection by remember { mutableStateOf<MapSelection?>(null) }
 
     // Selects a stop: highlight ring + center camera + re-point the in-screen Stop Detail sheet at it.
@@ -259,7 +261,9 @@ fun MapScreen(
             } else if (tappedStop != null) {
                 selectStopOnMap(tappedStop)
             } else {
-                // Tap on empty map -> dismiss the sheet (reveals the whole map).
+                // Tap away from the stops -> unselect: no ring, sheet hidden (reveals the whole map;
+                // hiding it clears the selection, see the snapshotFlow effect below).
+                selection = null
                 scope.launch { sheetState.bottomSheetState.hide() }
             }
             true
@@ -324,11 +328,12 @@ fun MapScreen(
     // Back from a process killed in the background: the sheet's state is saved with the activity, so it
     // comes back open, and so does the stop it showed (StopDetailViewModel keeps it in its
     // SavedStateHandle) - but not this screen's ring and camera. Put them back on that stop once it
-    // is loaded and the map is up (no selection here yet = nothing was tapped since the restore).
+    // is loaded and the map is up (no selection here yet = nothing was tapped since the restore; a
+    // sheet on its way down = a tap away just unselected it).
     LaunchedEffect(stopDetailUiState.stop, mapLibreMap) {
         val stop = stopDetailUiState.stop ?: return@LaunchedEffect
         val map = mapLibreMap ?: return@LaunchedEffect
-        if (selection != null) return@LaunchedEffect
+        if (selection != null || sheetState.bottomSheetState.targetValue == SheetValue.Hidden) return@LaunchedEffect
         selection = MapSelection(stop, null, WebMercator.x(stop.lon), WebMercator.y(stop.lat))
         map.moveCamera(CameraUpdateFactory.newLatLngZoom(LatLng(stop.lat, stop.lon), FOCUSED_ZOOM))
     }

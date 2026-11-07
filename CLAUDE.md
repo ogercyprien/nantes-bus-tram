@@ -325,8 +325,8 @@ changing a rule, and keep it in step with the code.**
   - **On the map**: `MapScreen` hosts the sheet itself in a **non-modal `BottomSheetScaffold`** (no
     scrim → the map stays pan/zoom-interactive beneath the sheet). Tapping a stop / a search result /
     a preselect calls `selectStopOnMap` → `StopDetailViewModel.selectStop(id)` + ring + camera +
-    `partialExpand()`. Tapping empty map or dragging to `Hidden` → `clearSelection()` (stops polling;
-    ring persists). A stop with several markers (a StopPlace split by direction, Toutes Joies, or by
+    `partialExpand()`. Tapping away from the stops unselects (ring removed, sheet hidden →
+    `clearSelection()`, stops polling); dragging to `Hidden` or Back only hides it (ring persists). A stop with several markers (a StopPlace split by direction, Toutes Joies, or by
     line, Facultés; merged same-name StopPlaces) opens whole from any of them; the ring goes on the
     marker nearest the finger (`StopMarkerPick`, found again in each zoom's layout). Split by
     direction (a line boards at two markers), the directions boarding at the tapped side (its quays =
