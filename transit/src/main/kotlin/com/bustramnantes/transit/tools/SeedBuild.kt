@@ -6,6 +6,7 @@ import com.bustramnantes.transit.gtfs.BacsDeLoire
 import com.bustramnantes.transit.gtfs.GtfsConverter
 import com.bustramnantes.transit.gtfs.GtfsPublication
 import com.bustramnantes.transit.gtfs.GtfsSource
+import com.bustramnantes.transit.gtfs.SncfTrains
 import com.bustramnantes.transit.gtfs.appending
 import com.bustramnantes.transit.hopKeys
 import com.bustramnantes.transit.lines.LineMapFormat
@@ -29,12 +30,14 @@ import java.net.URI
 import java.security.MessageDigest
 
 /**
- * The bundled seed data - `app/src/main/assets/seed/{walk_graph.bin, network.bin, bacs_de_loire.zip, line_map.bin}` -
- * is a deterministic compilation of open data, recorded in `transit/seed/seed-manifest.json`:
+ * The bundled seed data - `app/src/main/assets/seed/{walk_graph.bin, network.bin, bacs_de_loire.zip,
+ * sncf_trains.zip, line_map.bin}` - is a deterministic compilation of open data, recorded in
+ * `transit/seed/seed-manifest.json`:
  *
- * - `./gradlew :transit:buildSeed -Posm=/path/pays-de-la-loire-YYMMDD.osm.pbf [-Pgtfs=zip] [-Pbacs=zip]`
- *   rebuilds the four files from scratch and rewrites the manifest. Without `-Pgtfs` / `-Pbacs` it
- *   downloads the current GTFS (named `<publication key>.zip`, see [GtfsPublication]) and bacs zip.
+ * - `./gradlew :transit:buildSeed -Posm=/path/pays-de-la-loire-YYMMDD.osm.pbf [-Pgtfs=zip] [-Pbacs=zip] [-Ptrains=zip]`
+ *   rebuilds the five files from scratch and rewrites the manifest. Without `-Pgtfs` / `-Pbacs` /
+ *   `-Ptrains` it downloads the current GTFS (named `<publication key>.zip`, see [GtfsPublication]),
+ *   bacs zip and national SNCF GTFS (named `sncf-gtfs-<feed_version>.zip`).
  *   Every input is gathered in `build/seed-inputs/`: upload those files, names unchanged, to the
  *   GitHub release the manifest names (`archive`) - the portal keeps only the current GTFS, and
  *   Geofabrik's dated extracts don't stay online, so that release is the only lasting copy.
@@ -43,7 +46,8 @@ import java.security.MessageDigest
  *   checks every output against the manifest and the committed files, byte for byte.
  *
  * Pipeline (the order matters - each step reads the previous one's output back from its file):
- * OSM extract -> walking graph ([WalkGraphBuilder]); GTFS + bacs ([BacsDeLoire]) -> network
+ * OSM extract -> walking graph ([WalkGraphBuilder]); SNCF GTFS -> its trains in the métropole
+ * ([SncfTrains.extract]); GTFS + bacs ([BacsDeLoire]) + trains -> network
  * ([GtfsConverter]) with the quay-to-quay [Footpaths] on that graph; OSM extract -> street path of every ride hop
  * ([RideShapeBuilder]); network with its ride paths -> the line map's layouts ([LineMapSet], drawn by
  * the Plan tab). Nothing is carried over from a previous seed, so the output depends on the
@@ -71,18 +75,24 @@ private class SeedLayout(val root: File) {
 private const val WALK_GRAPH = "walk_graph.bin"
 private const val NETWORK = "network.bin"
 private const val BACS = "bacs_de_loire.zip"
+private const val TRAINS = "sncf_trains.zip"
 private const val LINE_MAP = "line_map.bin"
-private val OUTPUTS = listOf(WALK_GRAPH, NETWORK, BACS, LINE_MAP)
+private val OUTPUTS = listOf(WALK_GRAPH, NETWORK, BACS, TRAINS, LINE_MAP)
 
 private const val GTFS_SOURCE = "data.nantesmetropole.fr dataset 244400404_transports_commun_naolib_nantes_metropole_gtfs " +
     "(Nantes Métropole / Naolib, Licence Ouverte v2.0); the file name is its feed id"
 private const val BACS_SOURCE = "data.loire-atlantique.fr dataset 224400028_horaires-bacs-loire-en-loire-atlantique-gtfs " +
     "(Département de Loire-Atlantique, Licence Ouverte v2.0)"
+private const val TRAINS_SOURCE = "transport.data.gouv.fr dataset horaires-sncf, " + SncfTrains.GTFS_URL +
+     " (SNCF, ODbL 1.0); the file name carries its feed_version"
 private const val OSM_SOURCE = "Geofabrik extract https://download.geofabrik.de/europe/france/pays-de-la-loire.html " +
     "(© OpenStreetMap contributors, ODbL 1.0)"
 
-/** Builds the four seed files from [osm], [gtfs] (feed id = its file name) and [bacs] into [outDir]. */
-private fun runPipeline(osm: File, gtfs: File, bacs: File, outDir: File) {
+/**
+ * Builds the five seed files from [osm], [gtfs] (feed id = its file name), [bacs] and the national SNCF
+ * GTFS [sncf] into [outDir].
+ */
+private fun runPipeline(osm: File, gtfs: File, bacs: File, sncf: File, outDir: File) {
     outDir.mkdirs()
     val walkFile = File(outDir, WALK_GRAPH)
     val (graph, ws) = WalkGraphBuilder.build(osm, source = osm.name.removeSuffix(".osm.pbf"))
@@ -91,7 +101,12 @@ private fun runPipeline(osm: File, gtfs: File, bacs: File, outDir: File) {
 
     val bacsOut = File(outDir, BACS)
     bacs.copyTo(bacsOut, overwrite = true)
-    val source = GtfsSource.zip(gtfs).appending(GtfsSource.zip(bacsOut), BacsDeLoire.SPEC)
+    val trainsOut = File(outDir, TRAINS)
+    val ts = trainsOut.outputStream().buffered().use { SncfTrains.extract(GtfsSource.zip(sncf), it) }
+    println("trains: ${ts.routes} lines, ${ts.trips} trips, ${ts.calls} calls, ${ts.services} services")
+    val source = GtfsSource.zip(gtfs)
+        .appending(GtfsSource.zip(bacsOut), BacsDeLoire.SPEC)
+        .appending(GtfsSource.zip(trainsOut), SncfTrains.SPEC)
     val raw = GtfsConverter(source, feedId = gtfs.nameWithoutExtension).convert()
     val walkGraph = walkFile.inputStream().buffered().use(WalkGraphFormat::read)
     val network = raw
@@ -133,13 +148,23 @@ private fun buildSeed(layout: SeedLayout, opts: Map<String, String>) {
         download(url, File(layout.inputs, url.substringAfterLast('/').replace(Regex("_zip$"), ".zip")))
     }
 
+    val trains = opts["trains"]?.takeIf { it.isNotBlank() }?.let { gather(File(it), layout.inputs) } ?: run {
+        val tmp = download(SncfTrains.GTFS_URL, File(layout.inputs, "sncf-gtfs.zip"))
+        val version = java.util.zip.ZipFile(tmp).use { z ->
+            z.getInputStream(requireNotNull(z.getEntry("feed_info.txt")) { "SNCF GTFS without feed_info.txt" }).bufferedReader().readLines()
+                .let { lines -> lines[1].split(',')[lines[0].split(',').indexOf("feed_version")] }
+        }
+        println("SNCF GTFS $version")
+        File(layout.inputs, "sncf-gtfs-$version.zip").also { check(tmp.renameTo(it)) { "cannot write ${it.path}" } }
+    }
+
     val work = File(layout.root, "build/seed-build").apply { deleteRecursively() }
-    runPipeline(osm, gtfs, bacs, work)
+    runPipeline(osm, gtfs, bacs, trains, work)
     layout.assets.mkdirs()
     for (name in OUTPUTS) File(work, name).copyTo(File(layout.assets, name), overwrite = true)
 
     val network = File(layout.assets, NETWORK).inputStream().buffered().use(NetworkFormat::read)
-    val archived = listOf("gtfs" to gtfs, "bacs" to bacs, "osm" to osm)
+    val archived = listOf("gtfs" to gtfs, "bacs" to bacs, "trains" to trains, "osm" to osm)
     val tag = "seed-" + sha256(archived.joinToString("\n") { (_, f) -> "${f.name} ${sha256(f)}" }.toByteArray()).take(12)
     val manifest = buildJsonObject {
         put(
@@ -167,6 +192,7 @@ private fun buildSeed(layout: SeedLayout, opts: Map<String, String>) {
                 )
                 input("gtfs", gtfs, gtfs.name, GTFS_SOURCE, true)
                 input("bacs", bacs, bacs.name, BACS_SOURCE, true)
+                input("trains", trains, trains.name, TRAINS_SOURCE, true)
                 input("osm", osm, osm.name, OSM_SOURCE, true)
             },
         )
@@ -217,7 +243,7 @@ private fun verifySeed(layout: SeedLayout, opts: Map<String, String>) {
     }
 
     val out = File(layout.root, "build/seed-verify").apply { deleteRecursively() }
-    runPipeline(byRole.getValue("osm"), byRole.getValue("gtfs"), byRole.getValue("bacs"), out)
+    runPipeline(byRole.getValue("osm"), byRole.getValue("gtfs"), byRole.getValue("bacs"), byRole.getValue("trains"), out)
 
     val failures = mutableListOf<String>()
     for (output in manifest["outputs"]!!.jsonArray.map { it.jsonObject }) {

@@ -139,6 +139,8 @@ class JourneyShareTextTest {
         assertEquals("Navibus N2", transitLabel(boat))
         assertEquals("Bus NA", transitLabel(boat.copy(lineNumber = "NA", transportMode = TransportMode.BUS)))
         assertEquals("Tram 1", transitLabel(boat.copy(lineNumber = "1", transportMode = TransportMode.TRAM)))
+        // The SNCF trains' line names already say what they are.
+        assertEquals("TER C4", transitLabel(boat.copy(lineNumber = "TER C4", transportMode = TransportMode.TRAIN)))
     }
 
     @Test

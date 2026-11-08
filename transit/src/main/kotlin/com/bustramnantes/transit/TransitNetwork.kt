@@ -4,9 +4,13 @@ import com.bustramnantes.transit.walk.Footpaths
 
 import java.time.LocalDate
 
-/** GTFS `route_type` subset used by Naolib. */
+/**
+ * GTFS `route_type` subset used by Naolib and the feeds appended to it: [RAIL] is only the SNCF trains
+ * (TER and tram-train, `gtfs/SncfTrains.kt`), never a Naolib line.
+ */
 enum class RouteMode(val gtfsType: Int) {
     TRAM(0),
+    RAIL(2),
     BUS(3),
     FERRY(4),
     ;
@@ -218,8 +222,8 @@ class TransitNetwork(
     }
 
     /**
-     * A quay of a feed appended to Naolib's (the Bacs de Loire - see `gtfs/AppendedFeed.kt`): numbered
-     * from [EXTERNAL_NUMBER_BASE]. Okina's SIRI knows nothing about it.
+     * A quay of a feed appended to Naolib's (the Bacs de Loire, the SNCF trains - see
+     * `gtfs/AppendedFeed.kt`): numbered from [EXTERNAL_NUMBER_BASE]. Okina's SIRI knows nothing about it.
      */
     fun isExternalQuay(quay: Int): Boolean = quayNumber[quay] >= EXTERNAL_NUMBER_BASE
 
@@ -233,7 +237,7 @@ class TransitNetwork(
     /** [trip]'s vehicle takes a wheelchair (said so by the feed); every trip before format v5 (no data). */
     fun isTripAccessible(trip: Int): Boolean = tripWheelchair?.let { it[trip] == WHEELCHAIR_YES } ?: true
 
-    /** Routes that only serve [isExternalQuay] quays (the bacs): not Naolib lines. */
+    /** Routes that only serve [isExternalQuay] quays (the bacs, the trains): not Naolib lines. */
     val externalRoutes: Set<Int> by lazy {
         val naolib = HashSet<Int>()
         val any = HashSet<Int>()

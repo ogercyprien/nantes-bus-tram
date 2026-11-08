@@ -1,0 +1,7 @@
+route_id,agency_id,route_short_name,route_long_name,route_desc,route_type,route_url,route_color,route_text_color
+FR:Line::14254a37-7e25-43a2-8be1-db7eafb9b72c:,1187,C42,NANCY - ST DIE DES VOSGES,,2,,0749FF,FFFFFF
+FR:Line::62C16406-4390-4C30-B97A-94317527CF00:,1187,411C,Paris - Lemans - Angers - Nantes TGV,,2,,,
+FR:Line::7D71200B-CBB4-462C-8975-6C8910BAD84F:,1187,P2,Nantes - St Nazaire - Le Croisic,,2,,006600,FFFFFF
+FR:Line::BAED427A-994D-4D73-B568-A7553E01CD3C:,1187,C10,Clermont-Ferrand - Thiers,,2,,0749FF,FFFFFF
+FR:Line::C81FE736-10AE-4893-8170-5CA292F27509:,1187,C4,Nantes - Ancenis,,2,,0749FF,FFFFFF
+FR:Line::c1be0e08-29ef-4c9a-9362-ffc94292f082:,5270,C7,Nantes - Châteaubriant,,0,,,

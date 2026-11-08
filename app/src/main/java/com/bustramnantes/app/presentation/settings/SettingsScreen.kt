@@ -297,7 +297,7 @@ private fun AboutSection(appVersionName: String, modifier: Modifier = Modifier) 
         )
         Text(
             text = "Données : Nantes Métropole – Naolib (GTFS, SIRI, perturbations GTFS-RT) et Département de " +
-                "Loire-Atlantique (bacs de Loire), Licence Ouverte ; " +
+                "Loire-Atlantique (bacs de Loire), Licence Ouverte ; horaires des TER et du tram-train : SNCF (ODbL) ; " +
                 "adresses : geopf.fr ; fond de carte, cheminements piétons et tracé des lignes " +
                 "(dessiné par l'application à partir du GTFS) : © contributeurs OpenStreetMap (ODbL) ; " +
                 "police Noto Sans (SIL Open Font License).",

@@ -36,7 +36,8 @@ class NetworkIndex(
 ) {
 
     val lines: List<Line> = network.routes.mapIndexed { i, route ->
-        route.toLine().let { if (i in network.externalRoutes) it.copy(mode = TransportMode.BAC) else it }
+        // An appended feed's boats are the bacs (Naolib's own are the Navibus); its trains stay trains.
+        route.toLine().let { if (i in network.externalRoutes && route.mode == RouteMode.FERRY) it.copy(mode = TransportMode.BAC) else it }
     }
 
     private val linesByShortName: Map<String, Line> = lines.associateBy { it.shortName }
@@ -174,6 +175,7 @@ fun RouteMode.toTransportMode(): TransportMode = when (this) {
     RouteMode.TRAM -> TransportMode.TRAM
     RouteMode.BUS -> TransportMode.BUS
     RouteMode.FERRY -> TransportMode.FERRY
+    RouteMode.RAIL -> TransportMode.TRAIN
 }
 
 private fun Route.toLine(): Line = Line(

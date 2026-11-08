@@ -7,7 +7,7 @@ import kotlin.math.floor
 import kotlin.math.sqrt
 
 /**
- * A directed graph over OSM nodes for one vehicle profile (bus or tram), build-time only
+ * A directed graph over OSM nodes for one vehicle profile (bus, tram, boat, train), build-time only
  * ([RideShapeBuilder]): routes a vehicle between two stops along the streets / tracks.
  *
  * Stops are **projected onto the nearest segment** (not the nearest node: a stop in the middle of a
@@ -102,6 +102,32 @@ class VehicleGraph(ways: List<Way>) {
         return if (bestPreferred != null && best != null && bestPreferred.distance <= best.distance + PREFERRED_SNAP_SLACK_M) bestPreferred else best
     }
 
+    /**
+     * Every way's projection of [lat]/[lon] within [slack] metres of the closest one (preferred ways
+     * only, when one is that close) - the candidate tracks at a station: on a double-track line the
+     * station's point lies between the two, and the one a train coming from a given side runs on
+     * isn't necessarily the nearest.
+     */
+    fun snapAll(lat: Double, lon: Double, preferred: Set<Int>, slack: Double): List<Snap> {
+        val bestPerWay = HashMap<Int, Snap>()
+        val r = (MAX_SNAP_M / 111_000.0 / CELL_DEG).toInt() + 1
+        val ci = cell(lat); val cj = cell(lon)
+        val seen = HashSet<Int>()
+        for (i in ci - r..ci + r) for (j in cj - 2 * r..cj + 2 * r) {
+            val segs = grid[cellKey(i, j)] ?: continue
+            for (s in segs) {
+                if (!seen.add(s)) continue
+                val p = project(s, lat, lon)
+                if (p.distance > MAX_SNAP_M) continue
+                val cur = bestPerWay[segWay[s]]
+                if (cur == null || p.distance < cur.distance) bestPerWay[segWay[s]] = p
+            }
+        }
+        val pool = bestPerWay.entries.filter { it.key in preferred }.map { it.value }.ifEmpty { bestPerWay.values.toList() }
+        val closest = pool.minOfOrNull { it.distance } ?: return emptyList()
+        return pool.filter { it.distance <= closest + slack }.sortedBy { it.distance }
+    }
+
     private fun project(s: Int, lat: Double, lon: Double): Snap {
         val kx = cos(Math.toRadians(lat)) * 111_320.0; val ky = 110_540.0
         val ax = (nodeLon[segA[s]] - lon) * kx; val ay = (nodeLat[segA[s]] - lat) * ky
@@ -166,6 +192,85 @@ class VehicleGraph(ways: List<Way>) {
         return out
     }
 
+    /**
+     * Like [route], for a **train**: the path never turns by more than [MAX_TRAIN_TURN_DEG] at a node, so
+     * it can't run past a junction and come back down the other branch (a wye) or reverse onto a
+     * parallel track - the shortest path over tracks alone does both (Pas Enchantés -> Frêne Rond went
+     * round the Vertou junction). Searched over arcs (the state is the arc arrived by), cheap on the
+     * ~10 k-node rail graph. The path may leave its start and reach its target in either direction,
+     * from / to any of the candidate projections [starts] / [targets] ([snapAll]): the cheapest wins.
+     */
+    fun routeSmooth(starts: List<Snap>, targets: List<Snap>, preferred: Set<Int>, maxCost: Double): List<DoubleArray>? {
+        fun factor(w: Int) = if (w in preferred) 1.0 else OFF_RELATION_FACTOR
+        if (starts.isEmpty() || targets.isEmpty()) return null
+        for (a in starts) for (b in targets) if (a.seg == b.seg) return listOf(doubleArrayOf(a.lat, a.lon), doubleArrayOf(b.lat, b.lon))
+        val minCos = cos(Math.toRadians(MAX_TRAIN_TURN_DEG))
+        val kx = cos(Math.toRadians(starts[0].lat))
+        fun dir(u: Int, v: Int): DoubleArray {
+            val dx = (nodeLon[v] - nodeLon[u]) * kx; val dy = nodeLat[v] - nodeLat[u]
+            val l = sqrt(dx * dx + dy * dy)
+            return if (l == 0.0) doubleArrayOf(0.0, 0.0) else doubleArrayOf(dx / l, dy / l)
+        }
+        fun smooth(d1: DoubleArray, d2: DoubleArray) = d1[0] * d2[0] + d1[1] * d2[1] >= minCos
+        val from = IntArray(to.size)
+        for (u in 0 until nodeCount) for (e in first[u] until first[u + 1]) from[e] = u
+        val dist = HashMap<Int, Double>()
+        val prevArc = HashMap<Int, Int>()
+        val startOf = HashMap<Int, Snap>()
+        val queue = PriorityQueue<Pair<Double, Int>>(compareBy { it.first })
+        fun relax(e: Int, d: Double, p: Int) {
+            if (d >= (dist[e] ?: Double.MAX_VALUE)) return
+            dist[e] = d; prevArc[e] = p; queue.add(d to e)
+        }
+        // Start: the arcs of each start segment, entered part-way.
+        for (a in starts) {
+            val sa = a.seg
+            val lenA = segmentLength(sa) * factor(segWay[sa])
+            for (e in first[segA[sa]] until first[segA[sa] + 1]) if (to[e] == segB[sa]) { relax(e, (1 - a.t) * lenA, -1); startOf[e] = a }
+            for (e in first[segB[sa]] until first[segB[sa] + 1]) if (to[e] == segA[sa]) { relax(e, a.t * lenA, -1); startOf[e] = a }
+        }
+        var best = Double.MAX_VALUE
+        var bestArc = -1
+        var bestTarget: Snap? = null
+        while (queue.isNotEmpty()) {
+            val (d, e) = queue.poll()
+            if (d > (dist[e] ?: Double.MAX_VALUE)) continue
+            if (d >= best || d > maxCost) break
+            val u = from[e]; val v = to[e]
+            val inDir = dir(u, v)
+            // Target: its segment entered from either end, without a sharp turn.
+            for (b in targets) {
+                val sb = b.seg
+                val lenB = segmentLength(sb) * factor(segWay[sb])
+                if (v == segA[sb] && segFwd[sb] && smooth(inDir, dir(segA[sb], segB[sb])) && d + b.t * lenB < best) { best = d + b.t * lenB; bestArc = e; bestTarget = b }
+                if (v == segB[sb] && segBwd[sb] && smooth(inDir, dir(segB[sb], segA[sb])) && d + (1 - b.t) * lenB < best) { best = d + (1 - b.t) * lenB; bestArc = e; bestTarget = b }
+            }
+            for (f in first[v] until first[v + 1]) {
+                val w = to[f]
+                if (w == u || !smooth(inDir, dir(v, w))) continue
+                relax(f, d + len[f] * factor(arcWay[f]), e)
+            }
+        }
+        val b = bestTarget
+        if (bestArc < 0 || b == null || best > maxCost) return null
+        val nodes = ArrayList<Int>()
+        var e = bestArc
+        var firstArc = e
+        nodes += to[e]
+        while (e >= 0) {
+            val p = prevArc.getValue(e)
+            if (p >= 0) nodes += to[p] else firstArc = e
+            e = p
+        }
+        nodes.reverse()
+        val a = startOf.getValue(firstArc)
+        val out = ArrayList<DoubleArray>(nodes.size + 2)
+        out += doubleArrayOf(a.lat, a.lon)
+        for (n in nodes) out += doubleArrayOf(nodeLat[n], nodeLon[n])
+        out += doubleArrayOf(b.lat, b.lon)
+        return out
+    }
+
     private fun segmentLength(s: Int) = haversineMeters(nodeLat[segA[s]], nodeLon[segA[s]], nodeLat[segB[s]], nodeLon[segB[s]])
 
     private fun cell(deg: Double) = floor(deg / CELL_DEG).toInt()
@@ -175,6 +280,8 @@ class VehicleGraph(ways: List<Way>) {
         const val OFF_RELATION_FACTOR = 1.6
         const val MAX_SNAP_M = 80.0
         const val PREFERRED_SNAP_SLACK_M = 15.0
+        /** [routeSmooth]: the sharpest change of heading a train makes at a node (switches are ~5-15°). */
+        const val MAX_TRAIN_TURN_DEG = 60.0
         private const val CELL_DEG = 0.001
     }
 }

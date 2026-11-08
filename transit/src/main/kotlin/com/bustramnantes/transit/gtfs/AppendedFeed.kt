@@ -34,6 +34,10 @@ class AppendedFeedSpec(
  *  - stops: each extra stop becomes a quay plus its own StopPlace (`location_type=1`), numbered
  *    [AppendedFeedSpec.numberBase] + its number;
  *  - routes, trips, shapes, services: ids prefixed;
+ *  - accessibility carried through: stops' `wheelchair_boarding` (on the quay and its StopPlace) and
+ *    trips' `wheelchair_accessible`, when the extra feed has them - blank (unknown, which the
+ *    accessible-only search reads as "no") otherwise. The bacs give `wheelchair_boarding=1` on their 4
+ *    landings but no `wheelchair_accessible`; the SNCF GTFS gives neither;
  *  - `frequencies.txt` trips are **expanded** into one trip per departure (`start_time`, + headway,
  *    while < `end_time` - the GTFS reading; with `exact_times=0` the times are nominal);
  *  - the extra calendar is **clipped to the main feed's date range**, so a long-running extra feed
@@ -149,6 +153,7 @@ private object ExtraRows {
                         "trip_id" to id,
                         "trip_headsign" to spec.headsign(t["trip_headsign"].orEmpty()),
                         "direction_id" to t["direction_id"].orEmpty(),
+                        "wheelchair_accessible" to t["wheelchair_accessible"].orEmpty(),
                         "shape_id" to t["shape_id"].orEmpty().let { if (it.isBlank()) "" else "$p:$it" },
                     ),
                 )

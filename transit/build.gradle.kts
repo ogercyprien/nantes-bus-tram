@@ -40,13 +40,13 @@ tasks.register<JavaExec>("convertBenchmark") {
     maxHeapSize = (providers.gradleProperty("heap").getOrElse("512m"))
 }
 
-// Seed data (app/src/main/assets/seed/{walk_graph.bin, network.bin, bacs_de_loire.zip, line_map.bin}): compiled from
+// Seed data (app/src/main/assets/seed/{walk_graph.bin, network.bin, bacs_de_loire.zip, sncf_trains.zip, line_map.bin}): compiled from
 // open data and recorded in seed/seed-manifest.json - see tools/SeedBuild.kt.
 val seedRepo = "https://github.com/ogercyprien/nantes-bus-tram"
 
 tasks.register<JavaExec>("buildSeed") {
     group = "transit"
-    description = "Rebuilds the bundled seed from scratch and its manifest (-Posm=extract.osm.pbf [-Pgtfs=zip] [-Pbacs=zip])."
+    description = "Rebuilds the bundled seed from scratch and its manifest (-Posm=extract.osm.pbf [-Pgtfs=zip] [-Pbacs=zip] [-Ptrains=zip])."
     classpath = sourceSets["main"].runtimeClasspath
     mainClass.set("com.bustramnantes.transit.tools.SeedBuildKt")
     args(
@@ -56,6 +56,7 @@ tasks.register<JavaExec>("buildSeed") {
         "osm=${providers.gradleProperty("osm").getOrElse("")}",
         "gtfs=${providers.gradleProperty("gtfs").getOrElse("")}",
         "bacs=${providers.gradleProperty("bacs").getOrElse("")}",
+        "trains=${providers.gradleProperty("trains").getOrElse("")}",
     )
     maxHeapSize = "3g"
 }

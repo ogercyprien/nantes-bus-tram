@@ -14,18 +14,18 @@ transit core (GTFS converter, packed network, RAPTOR, SIRI/GTFS-RT parsing, boar
 ./gradlew :transit:test :app:testDebugUnitTest   # JVM unit tests (fast, no device)
 ./gradlew :app:assembleDebug                     # -> app/build/outputs/apk/debug/app-<abi>-debug.apk (+ universal)
 ./gradlew :app:compileDebugKotlin                # quick type-check
-./gradlew :transit:buildSeed -Posm=/path/pays-de-la-loire-YYMMDD.osm.pbf [-Pgtfs=zip] [-Pbacs=zip]  # rebuild the whole seed + manifest
+./gradlew :transit:buildSeed -Posm=/path/pays-de-la-loire-YYMMDD.osm.pbf [-Pgtfs=zip] [-Pbacs=zip] [-Ptrains=zip]  # rebuild the whole seed + manifest
 ./gradlew :transit:verifySeed [-PseedInputs=dir]  # rebuild the seed from its archived inputs, check byte for byte
 ```
 - **Seed = deterministic compilation of open data** (`tools/SeedBuild.kt`): OSM extract → walk graph;
-  GTFS + bacs zip → network (footpaths on that graph); OSM → ride paths; network → line map
+  national SNCF GTFS → its trains in the métropole (`sncf_trains.zip`); GTFS + bacs zip + trains → network (footpaths on that graph); OSM → ride paths; network → line map
   (`line_map.bin`, four layouts). From scratch, nothing carried over from the previous seed, each step reading the
   previous one's file back. `transit/seed/seed-manifest.json` = inputs (name, sha256, size, source)
-  + outputs; the GTFS/bacs/OSM inputs are archived on the GitHub release `seed-<hash of inputs>`
+  + outputs; the GTFS/bacs/SNCF/OSM inputs are archived on the GitHub release `seed-<hash of inputs>`
   (upload `build/seed-inputs/` after a `buildSeed`: the portal keeps only the current GTFS). File
   names matter: the GTFS file name is the feed id, the extract's name is stored in the walk graph.
   `SeedManifestTest` checks the committed files against the manifest. Without `-Pgtfs` buildSeed
-  downloads the current GTFS as `<publication key>.zip`. The F-Droid recipe `scanignore`s the seed
+  downloads the current GTFS as `<publication key>.zip` (and the SNCF GTFS as `sncf-gtfs-<feed_version>.zip`). The F-Droid recipe `scanignore`s the seed
   files, pointing at the manifest (its scanner flags them as binaries).
 - Android SDK is at `~/android-sdk` (`local.properties` has `sdk.dir`). Java/gradle work out of the box.
 - **No emulator/device is available in this sandbox** — you cannot run the app or screenshot it.
@@ -41,11 +41,12 @@ transit core (GTFS converter, packed network, RAPTOR, SIRI/GTFS-RT parsing, boar
 
 | Data | Source | Code |
 |---|---|---|
-| Stops, lines, directions, served lines, timetables | **GTFS** (data.nantesmetropole.fr, Licence Ouverte), packed (~300 KB) | `TransitNetworkRepository`, `NetworkIndex` |
+| Stops, lines, directions, served lines, timetables | **GTFS** (data.nantesmetropole.fr, Licence Ouverte), packed (~490 KB with ride paths, footpaths, bacs and trains) | `TransitNetworkRepository`, `NetworkIndex` |
 | Bacs de Loire B1/B2 (not in the Naolib GTFS) | **GTFS of the Département 44** (data.loire-atlantique.fr, Licence Ouverte), appended at conversion | `:transit` `gtfs/BacsDeLoire`, `AppendedFeed` |
+| Trains in the métropole: TER + tram-train (not in the Naolib GTFS) | **SNCF national GTFS** (transport.data.gouv.fr `horaires-sncf`, ODbL), cut down then appended at conversion | `:transit` `gtfs/SncfTrains`, `AppendedFeed` |
 | Itineraries | **on the device**, RAPTOR over the GTFS | `LocalItineraryRepository`, `:transit` `raptor/` |
 | Walking (itineraries) | **OSM** pedestrian graph of Nantes Métropole (Geofabrik extract, ODbL), packed ~1.1 MB | `:transit` `walk/`, `NetworkIndex.walkGraph` |
-| Ride paths (drawing a ride) | **OSM** bus/tram graphs + Naolib route relations (same extract), per stop-to-stop hop, in `network.bin` | `:transit` `RideShapes`, `tools/RideShapeBuilder` |
+| Ride paths (drawing a ride) | **OSM** bus/tram/ferry/rail graphs + Naolib route relations (same extract), per stop-to-stop hop, in `network.bin` | `:transit` `RideShapes`, `tools/RideShapeBuilder` |
 | Real-time departures | **Okina SIRI StopMonitoring** (keyless) | `RealtimeGateway`, `OkinaClient` |
 | Provisional real-time | Okina GTFS-RT TripUpdates (own budget) | `RealtimeGateway` |
 | Disruption notices | **Okina GTFS-RT Alerts** (shares the GTFS-RT budget) | `GtfsRtDisruptionRepository` |
@@ -67,7 +68,7 @@ timetable. Real time = SIRI + GTFS-RT only. Since 2026-11 not even the plan-app 
   (`TransitNetwork.feedId`, `GtfsFeed.key`). Never hard-code the URL.
 - `:transit` `GtfsConverter` streams it (stop_times 583 MB / 4.6 M rows, never materialised) and
   de-duplicates: 187,896 trips → ~42.6 k unique (pattern, times) trips, ~316 patterns, ~200 service
-  bitsets. `NetworkFormat` packs it (varints + deflate) to ~300 KB with shapes and the trip-id join
+  bitsets. `NetworkFormat` packs it (varints + deflate) to ~300 KB (~490 KB with footpaths, ride paths and the appended feeds) with shapes and the trip-id join
   table. JVM: ~7 s, < 128 MB heap. Trip ids are `FR_NAOLIB:VehicleJourney:<vj>-<serviceSuffix>`
   (always: `<serviceSuffix>` = the service id minus `FR_NAOLIB:Timetable:`), so only `vj → unique
   trip` pairs are stored; a SIRI/GTFS-RT trip id resolves via vj + the service day.
@@ -247,7 +248,9 @@ timetable. Real time = SIRI + GTFS-RT only. Since 2026-11 not even the plan-app 
   **Options**: "Accessible en fauteuil roulant" (`accessibleOnly`: GTFS quay `wheelchair_boarding`,
   a platform's 0 inheriting its StopPlace, and trip `wheelchair_accessible`, kept in `network.bin`
   **v5**; unknown = not accessible; a v4 network falls back to the StopPlace flag, every trip
-  allowed)
+  allowed; `AppendedFeed` carries both flags through when the appended feed has them, but the bacs
+  give only `wheelchair_boarding=1` on their landings (no trip flag) and the SNCF GTFS neither, so
+  bacs and trains are never used in this mode)
   and "Limiter la marche" (`lessWalking`: access radius 600 m / 1 km instead of 1.5 / 3 km,
   transfers and a picked stop's footpaths ≤ 300 m, walk-only ≤ 15 min).
 - **One card per route** (`resultGroups`, pure, `ItineraryResultGroupsTest`): journeys with the same
@@ -281,6 +284,37 @@ timetable. Real time = SIRI + GTFS-RT only. Since 2026-11 not even the plan-app 
   on-device conversion fetches it again and falls back to that copy.
 - Landings are never sent to SIRI (`TransitNetwork.isExternalQuay`): a bac-only stop's board is the
   timetable (not provisional), it registers no real-time interest.
+
+### Trains in the métropole (TER, tram-train)
+- Naolib tickets are valid on SNCF trains between two stations of the métropole, and the official
+  planner proposes them (SOURCES.md §2.5: TER C2/C4/C42/C6/C10/C11/P2 at Thouaré, Mauves, Couëron,
+  Bouaye, Vertou…; tram-train C7 Nantes - Châteaubriant at La Chapelle, Babinière, Haluchère).
+  **Absent from the Naolib GTFS.** One mode for both: `RouteMode.RAIL` (GTFS 2) → `TransportMode.TRAIN`;
+  lines "TER C4" / "TER C7" (prefix always: C2/C4/C6/C7 are also Chronobus codes), long names
+  "TER · Nantes ↔ Ancenis" / "Tram-train · Nantes ↔ Châteaubriant". Badge = square-cornered plate
+  (`LineBadge`, widget 60 dp); filters "TER / tram-train"; share text "TER C4".
+- Source: `SncfTrains.GTFS_URL` (`eu.ftp.opendatasoft.com/sncf/plandata/Export_OpenData_SNCF_GTFS_NewTripId.zip`,
+  same name republished daily, ~6 months ahead; the old `export-ter-gtfs-last.zip` is frozen since 2025-01).
+  5.5 MB zip, 82 MB stop_times: `SncfTrains.extract` streams it (stop_times read twice) down to a ~40 KB
+  GTFS - train TER / tram-train stop points of the 16 stations in `SncfTrains.STATIONS` (UIC -> name;
+  coaches, TGV, Intercités out), trips with ≥ 2 such calls and only those calls, routes merged by short
+  name (SNCF reuses codes across regions and has several route ids per line), headsign = the train's
+  real terminus (SNCF's is the train number), `route_type` forced to 2 (SNCF types the tram-train 0).
+  Deterministic zip (seed). Then `GtfsSource.appending(…, SncfTrains.SPEC)`: stations numbered
+  `EXTERNAL_NUMBER_BASE` + UIC without the "87" (`FR_NAOLIB:StopPlace:9481002` = Gare de Nantes).
+- Station names copy the Naolib stop at their door where there is one ("Gare de Couëron", "Frêne Rond",
+  "Babinière", "Haluchère - Batignolles"…) so same-name merging (≤ 150 m) makes one stop whose board
+  lists buses and trains. Clipped trips end at the last métropole station, so a train leaving the
+  métropole isn't listed there (terminating at that station, as far as the network knows).
+- No accessibility data in the SNCF GTFS (no `wheelchair_*`): stations and trains are unknown = not
+  accessible, so the accessible-only itinerary search never uses them (the extract would carry the
+  flags through if SNCF ever published them).
+- No real time (external quays, never sent to SIRI): the board is the timetable. On the device,
+  conversion downloads the SNCF GTFS again and falls back to the bundled `assets/seed/sncf_trains.zip`;
+  the trains' timetable is thus the one of the last Naolib conversion. A network installed by a
+  version without trains is converted again once (`TransitNetworkRepository.TRAINS_MARKER`).
+- Ride paths: `RideShapeBuilder`'s rail graph (`railway=rail`, no relation guide). Line map: **not
+  drawn** (`LineStyle.Kind.HIDDEN`, not Naolib lines); stations keep a dot.
 
 ### Line map (Plan tab)
 The Plan tab draws the network itself, from open data only. **The design and the reason for every
@@ -324,7 +358,7 @@ changing a rule, and keep it in step with the code.**
 
 ## Offline-first design
 - Everything static works with no network on a fresh install: stops, lines, served lines, timetables
-  and **itineraries** (with street walks, `assets/seed/walk_graph.bin`) come from the bundled
+  (trains included, `assets/seed/sncf_trains.zip`) and **itineraries** (with street walks, `assets/seed/walk_graph.bin`) come from the bundled
   `assets/seed/network.bin`; the map's lines, markers and labels from `assets/seed/line_map.bin` and
   the bundled glyphs. Only real-time, address search and the OSM basemap need the network.
 - Stop Detail renders badges + every direction block instantly from the network (`GetCachedStopLinesUseCase`),
@@ -443,7 +477,7 @@ stop+line+direction) with per-departure line badges; home widget (one awaited SI
 for all widgets); **on-device itinerary planning** (Maintenant / Partir à / Arriver à, "Arriver plus tôt
 / plus tard" ±15 min via `domain/util/shiftItineraryTime`, handed back to the Search form through the
 Search entry's `SavedStateHandle`); journey share menu (calendar via `ACTION_INSERT`, text, full-height
-PNG through the `${applicationId}.fileprovider`; texts from `JourneyShareText.kt`). Suspected phantom
+PNG through the `${applicationId}.fileprovider`; texts from `JourneyShareText.kt`). TER and tram-train between the métropole's stations (timetable only). Suspected phantom
 departures are flagged everywhere and near-term itineraries avoid them. Disruption notices (GTFS-RT
 Alerts) on stops, favorites, itineraries and a "Perturbations" screen.
 Tests (`:transit`): `GtfsConverterTest`, `RaptorTest`, `RealtimeTest`,
@@ -454,4 +488,4 @@ Tests (`:transit`): `GtfsConverterTest`, `RaptorTest`, `RealtimeTest`,
 `LiveApiShapeDecodingTest`, `ErrorMessagesTest`, `ItineraryTimeShiftTest`,
 `JourneyShareTextTest`, `TimetableHourBlocksTest`, `StopDetailFavoritesTest`, `GtfsRtDisruptionRepositoryTest`,
 `DisruptionRelevanceTest`, `StreetWalkPlanningTest`, `JourneyMapModelTest`, `OptionLanesTest`, `LineMapLayersTest`, … (`:transit` also `ServiceAlertsTest`,
-`WalkGraphTest`, `BacsDeLoireTest`, `GtfsPublicationTest`, `SeedManifestTest`) Live, opt-in: `LiveLocalVsPlanAppItineraryTest` (official planner as a reference only).
+`WalkGraphTest`, `BacsDeLoireTest`, `SncfTrainsTest`, `GtfsPublicationTest`, `SeedManifestTest`) Live, opt-in: `LiveLocalVsPlanAppItineraryTest` (official planner as a reference only).

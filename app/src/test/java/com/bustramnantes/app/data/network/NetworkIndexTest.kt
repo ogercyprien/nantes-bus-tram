@@ -2,7 +2,10 @@ package com.bustramnantes.app.data.network
 
 import com.bustramnantes.app.domain.model.TransportMode
 import com.bustramnantes.transit.gtfs.GtfsConverter
+import com.bustramnantes.transit.gtfs.BacsDeLoire
 import com.bustramnantes.transit.gtfs.GtfsSource
+import com.bustramnantes.transit.gtfs.SncfTrains
+import com.bustramnantes.transit.gtfs.appending
 import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toInstant
@@ -26,6 +29,24 @@ class NetworkIndexTest {
         assertEquals("007A45", t1.color)
         assertEquals(TransportMode.TRAM, t1.mode)
         assertEquals(listOf("0" to "Gamma", "1" to "Alpha"), t1.directions.map { it.code to it.name })
+    }
+
+    @Test
+    fun `appended boats are bacs, appended trains are trains`() {
+        val trains = File.createTempFile("sncf_trains", ".zip").apply { deleteOnExit() }
+        trains.outputStream().use { SncfTrains.extract(GtfsSource.directory(File("../transit/src/test/resources/sncf-mini")), it) }
+        val withAll = NetworkIndex(
+            GtfsConverter(
+                GtfsSource.directory(File("../transit/src/test/resources/gtfs-mini"))
+                    .appending(GtfsSource.directory(File("../transit/src/test/resources/bacs-loire")), BacsDeLoire.SPEC)
+                    .appending(GtfsSource.zip(trains), SncfTrains.SPEC),
+            ).convert(),
+        )
+        assertEquals(TransportMode.BAC, withAll.line("B1")!!.mode)
+        assertEquals(TransportMode.TRAIN, withAll.line("TER C4")!!.mode)
+        assertEquals(TransportMode.TRAIN, withAll.line("TER C7")!!.mode)
+        assertEquals("Tram-train · Nantes ↔ Châteaubriant", withAll.line("TER C7")!!.longName)
+        assertEquals(listOf("TER C4"), withAll.stops.single { it.name == "Gare de Thouaré" }.linkedLines)
     }
 
     @Test

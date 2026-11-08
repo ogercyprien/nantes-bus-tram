@@ -220,8 +220,10 @@ private fun LineBadgeBox(favorite: Favorite, mode: TransportMode) {
     val foreground = ensureAccessibleTextColor(background, rawForeground)
 
     // Match the app's LineBadge: tram = wider, slightly-rounded rectangle; bus = near-circular pill;
-    // boats (Navibus, bacs) = a boat outline, drawn from a vector tinted with the line colour.
+    // boats (Navibus, bacs) = a boat outline, drawn from a vector tinted with the line colour; trains
+    // ("TER C42") = a wider, square-cornered plate.
     val isTram = mode == TransportMode.TRAM
+    val isTrain = mode == TransportMode.TRAIN
     val isBoat = mode == TransportMode.FERRY || mode == TransportMode.BAC
     val shaped = GlanceModifier.height(28.dp)
     val modifier = when {
@@ -229,6 +231,7 @@ private fun LineBadgeBox(favorite: Favorite, mode: TransportMode) {
             .background(ImageProvider(R.drawable.badge_boat_hull), colorFilter = ColorFilter.tint(ColorProvider(day = background, night = background)))
             .padding(end = 10.dp, top = 2.dp)
         isTram -> shaped.width(40.dp).cornerRadius(8.dp).background(background)
+        isTrain -> shaped.width(60.dp).cornerRadius(3.dp).background(background)
         else -> shaped.width(28.dp).cornerRadius(14.dp).background(background)
     }
     Box(

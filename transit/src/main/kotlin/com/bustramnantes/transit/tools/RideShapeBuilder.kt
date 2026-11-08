@@ -17,7 +17,13 @@ import kotlin.math.sqrt
  *    roads with `construction=minor` (open during works) and streets with tram tracks in them count;
  *  - **tram graph**: `railway=tram|light_rail`, both ways;
  *  - **ferry graph**: `route=ferry` ways, both ways (the Navibus crossings: N1 Gare Maritime -
- *    Trentemoult drawn straight cut across Sainte-Anne); a crossing OSM doesn't map stays straight.
+ *    Trentemoult drawn straight cut across Sainte-Anne); a crossing OSM doesn't map stays straight;
+ *  - **rail graph**: `railway=rail`, both ways - the SNCF trains (TER, tram-train). No relation guides
+ *    them (only Naolib relations are read): running tracks (no `service=siding|yard|spur|crossover`)
+ *    play the relation's part (snapped to first, 1×; side tracks 1.6×), the path never turns
+ *    sharply at a node ([VehicleGraph.routeSmooth]) and may use any running track at the station
+ *    ([VehicleGraph.snapAll]): the plain shortest path from the nearest track ran past a junction and
+ *    back down the other branch (Pas Enchantés -> Frêne Rond via Vertou, Mauves -> Thouaré).
  *
  * Each hop is routed on its mode's [VehicleGraph], guided by the OSM route relations (`type=route`,
  * network Naolib/TAN, `ref` = the line's short name) of every line that runs that hop: their ways
@@ -33,6 +39,8 @@ object RideShapeBuilder {
     private const val MAX_DETOUR_RATIO = 2.5
     private const val MAX_DETOUR_SLACK_M = 300.0
     private const val SIMPLIFY_M = 1.5
+    /** A station's candidate tracks: those within this much of the closest one ([VehicleGraph.snapAll]). */
+    private const val STATION_TRACKS_M = 30.0
     /** Relation member roles that are the route's ways ("route": 75's busway at Boisbonne). */
     private val RELATION_WAY_ROLES = setOf("", "forward", "backward", "route")
 
@@ -63,6 +71,9 @@ object RideShapeBuilder {
     }
 
     fun isTramWay(t: Map<String, String>): Boolean = t["railway"] == "tram" || t["railway"] == "light_rail"
+
+    /** Train tracks (TER, tram-train: Nantes - Châteaubriant is `railway=rail`). */
+    fun isRailWay(t: Map<String, String>): Boolean = t["railway"] == "rail"
 
     /** 1 = forwards only, -1 = backwards only, 0 = both ways - for a bus. */
     fun busOneway(t: Map<String, String>): Int {
@@ -103,6 +114,7 @@ object RideShapeBuilder {
             }
         })
         val allRelationWays = relationWays.values.flatten().toHashSet()
+        val runningTracks = HashSet<Long>()
 
         // 2. Nodes in the box.
         val nodes = WalkGraphBuilder.NodeStore()
@@ -118,6 +130,7 @@ object RideShapeBuilder {
 
         // 3. Ways, split where they leave the box.
         val busWays = ArrayList<VehicleGraph.Way>(); val tramWays = ArrayList<VehicleGraph.Way>(); val ferryWays = ArrayList<VehicleGraph.Way>()
+        val railWays = ArrayList<VehicleGraph.Way>()
         reader.read(object : OsmPbfReader.Visitor {
             override fun wantWays() = true
             override fun way(id: Long, tags: Map<String, String>, refs: LongArray) {
@@ -127,7 +140,8 @@ object RideShapeBuilder {
                 // drive it too (Rue des Renards, 96 between Boissière and Santos Dumont).
                 val bus = isBusWay(tags) || (id in allRelationWays && tags["highway"] != null)
                 val ferry = tags["route"] == "ferry"
-                if (!tram && !bus && !ferry) return
+                val rail = isRailWay(tags)
+                if (!tram && !bus && !ferry && !rail) return
                 for (run in insideRuns(refs, nodes)) {
                     fun way(ow: Int) = VehicleGraph.Way(
                         id, LongArray(run.size) { refs[run[it]] },
@@ -138,13 +152,19 @@ object RideShapeBuilder {
                     if (tram) tramWays += way(0)
                     if (bus) busWays += way(busOneway(tags))
                     if (ferry) ferryWays += way(0)
+                    if (rail) railWays += way(0)
+                    if (rail && tags["service"] == null) runningTracks += id
                 }
             }
         })
         val bus = VehicleGraph(busWays)
         val tram = VehicleGraph(tramWays)
         val ferry = VehicleGraph(ferryWays)
-        log("bus graph: ${bus.nodeCount} nodes, ${bus.arcCount} arcs; tram graph: ${tram.nodeCount} nodes, ${tram.arcCount} arcs; ferry graph: ${ferry.nodeCount} nodes, ${ferry.arcCount} arcs")
+        val rail = VehicleGraph(railWays)
+        log(
+            "bus graph: ${bus.nodeCount} nodes, ${bus.arcCount} arcs; tram graph: ${tram.nodeCount} nodes, ${tram.arcCount} arcs; " +
+                "ferry graph: ${ferry.nodeCount} nodes, ${ferry.arcCount} arcs; rail graph: ${rail.nodeCount} nodes, ${rail.arcCount} arcs",
+        )
 
         // 4. Hops: every consecutive quay pair, with its mode and the lines that run it.
         class Hop(val fromQuay: Int, val toQuay: Int, val mode: RouteMode, val lines: MutableSet<String>)
@@ -165,9 +185,11 @@ object RideShapeBuilder {
                 RouteMode.BUS -> bus
                 RouteMode.TRAM -> tram
                 RouteMode.FERRY -> ferry
+                RouteMode.RAIL -> rail
             }
             val preferred = preferredCache.getOrPut(hop.mode to hop.lines) {
-                graph.waysWithIds(hop.lines.flatMapTo(HashSet()) { relationWays[it].orEmpty() })
+                if (hop.mode == RouteMode.RAIL) graph.waysWithIds(runningTracks)
+                else graph.waysWithIds(hop.lines.flatMapTo(HashSet()) { relationWays[it].orEmpty() })
             }
             val la1 = network.quayLat[hop.fromQuay]; val lo1 = network.quayLon[hop.fromQuay]
             val la2 = network.quayLat[hop.toQuay]; val lo2 = network.quayLon[hop.toQuay]
@@ -175,14 +197,21 @@ object RideShapeBuilder {
             val maxLength = crow * MAX_DETOUR_RATIO + MAX_DETOUR_SLACK_M
             val sa = graph.snap(la1, lo1, preferred)
             val sb = graph.snap(la2, lo2, preferred)
-            val path = if (sa != null && sb != null) graph.route(sa, sb, preferred, maxLength * VehicleGraph.OFF_RELATION_FACTOR) else null
+            val path = when {
+                sa == null || sb == null -> null
+                hop.mode == RouteMode.RAIL -> graph.routeSmooth(
+                    graph.snapAll(la1, lo1, preferred, STATION_TRACKS_M), graph.snapAll(la2, lo2, preferred, STATION_TRACKS_M),
+                    preferred, maxLength * VehicleGraph.OFF_RELATION_FACTOR,
+                )
+                else -> graph.route(sa, sb, preferred, maxLength * VehicleGraph.OFF_RELATION_FACTOR)
+            }
             val full = path?.let { listOf(doubleArrayOf(la1, lo1)) + it + listOf(doubleArrayOf(la2, lo2)) }
             if (full == null || length(full) > maxLength) { straight++; continue }
             val simplified = simplify(full, SIMPLIFY_M)
             val interior = simplified.subList(1, simplified.size - 1)
             out[key] = DoubleArray(interior.size * 2) { if (it % 2 == 0) interior[it / 2][0] else interior[it / 2][1] }
         }
-        val lines = network.routes.filter { it.mode != RouteMode.FERRY }.map { it.shortName }
+        val lines = network.routes.filter { it.mode != RouteMode.FERRY && it.mode != RouteMode.RAIL }.map { it.shortName }
         val stats = Stats(hops.size, out.size, straight, lines.size, lines.count { it in relationWays })
         return RideShapes.of(out) to stats
     }

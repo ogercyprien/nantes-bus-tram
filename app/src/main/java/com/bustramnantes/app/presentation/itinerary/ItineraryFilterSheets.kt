@@ -35,6 +35,7 @@ import com.bustramnantes.app.presentation.search.components.DepartureTimePickerD
 import androidx.compose.material.icons.filled.DirectionsBoat
 import androidx.compose.material.icons.filled.DirectionsBoatFilled
 import androidx.compose.material.icons.filled.DirectionsBus
+import androidx.compose.material.icons.filled.Train
 import androidx.compose.material.icons.filled.Tram
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
@@ -77,6 +78,7 @@ private fun TransportMode.look(): ModeLook = when (this) {
     TransportMode.TRAM -> ModeLook("Tram", "Tramways", Icons.Filled.Tram)
     TransportMode.FERRY -> ModeLook("Navibus", "Navibus", Icons.Filled.DirectionsBoat)
     TransportMode.BAC -> ModeLook("Bac de Loire", "Bacs de Loire", Icons.Filled.DirectionsBoatFilled)
+    TransportMode.TRAIN -> ModeLook("TER / tram-train", "TER et tram-train", Icons.Filled.Train)
 }
 
 /** The mode's name in the filters ("Bus", "Navibus", …) - also the "Filtres actifs" chips'. */

@@ -33,8 +33,9 @@ works offline except real time and address search.
 | Real-time departures | Okina SIRI StopMonitoring (keyless, 1 request / 30 s), GTFS-RT TripUpdates while a SIRI slot is pending |
 | Disruption notices | Okina GTFS-RT Alerts (keyless, shares the GTFS-RT budget) |
 | Bacs de Loire (B1, B2) | Département de Loire-Atlantique GTFS (Licence Ouverte), appended to the network |
+| Trains in the métropole (TER, tram-train) | SNCF national GTFS (ODbL), cut down to the trains between the métropole's 16 stations and appended to the network |
 | Walking paths in itineraries | OpenStreetMap pedestrian graph of Nantes Métropole (Geofabrik extract, ODbL), bundled as `assets/seed/walk_graph.bin` |
-| Ride paths on itinerary maps | OpenStreetMap bus/tram ways and Naolib route relations (same extract, ODbL), one street path per stop-to-stop hop, stored in `network.bin` |
+| Ride paths on itinerary maps | OpenStreetMap bus/tram/rail ways and Naolib route relations (same extract, ODbL), one street path per stop-to-stop hop, stored in `network.bin` |
 | Map line drawing / labels | Our own line map, drawn from the GTFS and the OSM ride paths (lines side by side, LOOM-style), bundled as `assets/seed/line_map.bin` and rebuilt on the device after a GTFS refresh; labels in Noto Sans (SIL OFL), bundled |
 | Addresses | Géoplateforme (geopf.fr) |
 | Basemap | OpenStreetMap |
@@ -88,7 +89,7 @@ app/src/main/java/com/bustramnantes/app/
 ```
 
 The bundled seed (`app/src/main/assets/seed/`: timetable `network.bin`, OSM walking graph
-`walk_graph.bin`, bacs GTFS `bacs_de_loire.zip`, line map `line_map.bin`) is compiled from open data by `buildSeed`, from
+`walk_graph.bin`, bacs GTFS `bacs_de_loire.zip`, trains extract `sncf_trains.zip`, line map `line_map.bin`) is compiled from open data by `buildSeed`, from
 scratch and deterministically. `transit/seed/seed-manifest.json` records every input (sha256, size,
 source, licence) and every output; the inputs themselves are archived on the GitHub release it names
 (`seed-<hash of the inputs>`), since the GTFS portal keeps only the current publication and

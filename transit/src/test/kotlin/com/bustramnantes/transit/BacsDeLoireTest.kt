@@ -41,6 +41,26 @@ class BacsDeLoireTest {
     }
 
     @Test
+    fun `accessibility is carried through - landings say accessible, the bac trips say nothing`() {
+        val landings = net.stopPlaces.filter { it.number >= TransitNetwork.EXTERNAL_NUMBER_BASE }
+        assertTrue(landings.all { sp -> sp.wheelchair && sp.quays.all(net::isQuayAccessible) })
+        val bacTrips = (0 until net.tripCount).filter { net.patterns[net.tripPattern[it]].route in net.externalRoutes }
+        assertTrue(bacTrips.isNotEmpty() && bacTrips.none(net::isTripAccessible)) // unknown = not accessible
+        // The same feed with `wheelchair_accessible=1` on its trips: kept through the append.
+        val bacs = GtfsSource.directory(dir("bacs-loire"))
+        val accessibleBacs = GtfsSource { name ->
+            val stream = bacs.open(name)
+            if (name != "trips.txt" || stream == null) stream
+            else stream.use { it.readBytes().toString(Charsets.UTF_8) }.lines().filter { it.isNotBlank() }
+                .mapIndexed { i, line -> line + if (i == 0) ",wheelchair_accessible" else ",1" }
+                .joinToString("\n").byteInputStream()
+        }
+        val withAccessible = GtfsConverter(GtfsSource.directory(dir("gtfs-mini")).appending(accessibleBacs, BacsDeLoire.SPEC)).convert()
+        val trips = (0 until withAccessible.tripCount).filter { withAccessible.patterns[withAccessible.tripPattern[it]].route in withAccessible.externalRoutes }
+        assertTrue(trips.all(withAccessible::isTripAccessible))
+    }
+
+    @Test
     fun `frequencies expand to a crossing every 20 min, end exclusive`() {
         val zone = ZoneId.of(net.timezone)
         val tuesday = LocalDate.of(2026, 10, 13)

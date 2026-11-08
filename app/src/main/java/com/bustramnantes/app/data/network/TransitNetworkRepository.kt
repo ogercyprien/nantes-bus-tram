@@ -5,12 +5,14 @@ import com.bustramnantes.app.data.remote.opendata.OpenDataApiService
 import com.bustramnantes.app.domain.model.DataResult
 import com.bustramnantes.app.domain.repository.NetworkConnectivityObserver
 import com.bustramnantes.transit.NetworkFormat
+import com.bustramnantes.transit.RouteMode
 import com.bustramnantes.transit.TransitNetwork
 import com.bustramnantes.transit.RideShapes
 import com.bustramnantes.transit.withRideShapes
 import com.bustramnantes.transit.gtfs.GtfsConverter
 import com.bustramnantes.transit.gtfs.BacsDeLoire
 import com.bustramnantes.transit.gtfs.GtfsSource
+import com.bustramnantes.transit.gtfs.SncfTrains
 import com.bustramnantes.transit.gtfs.appending
 import com.bustramnantes.transit.walk.Footpaths
 import com.bustramnantes.transit.walk.WalkGraph
@@ -51,8 +53,11 @@ import javax.inject.Singleton
  * **Refresh** (daily worker + app open): resolve the current publication through the open-data records
  * API; when its key (file id + validity window, [GtfsFeed.key]) differs from the installed network's, download the zip (unmetered only, unless
  * the installed network no longer covers today), convert it on the device - streamed, ~7 s / <128 MB
- * heap on a desktop JVM - with the Bacs de Loire appended, computing the quay-to-quay walks on the bundled OSM walking graph, write it next to the current
+ * heap on a desktop JVM - with the Bacs de Loire and the SNCF trains of the métropole appended, computing the quay-to-quay walks on the bundled OSM walking graph, write it next to the current
  * one and swap the pointer atomically. The current network stays in use until the new one has loaded.
+ * A network installed by a version without the trains is converted again once, even for the same
+ * publication ([TRAINS_MARKER]). The trains' timetable is the one fetched with each conversion (SNCF
+ * publishes ~6 months ahead).
  */
 @Singleton
 class TransitNetworkRepository @Inject constructor(
@@ -80,11 +85,21 @@ class TransitNetworkRepository @Inject constructor(
     private fun indexOf(network: TransitNetwork) = NetworkIndex(network) { walkGraph }
 
     /**
-     * The Naolib feed [zip] with the Bacs de Loire appended (not in the Naolib GTFS - see
+     * The Naolib feed [zip] with the feeds missing from it appended: the Bacs de Loire ([withBacs]) and
+     * the SNCF trains of the métropole ([withTrains]). The returned cleanup deletes their temporary files.
+     */
+    private suspend fun withAppendedFeeds(zip: File): Pair<GtfsSource, () -> Unit> {
+        val (bacs, bacsCleanup) = withBacs(GtfsSource.zip(zip))
+        val (all, trainsCleanup) = withTrains(bacs)
+        return all to { bacsCleanup(); trainsCleanup() }
+    }
+
+    /**
+     * [main] with the Bacs de Loire appended (not in the Naolib GTFS - see
      * [BacsDeLoire]): the current zip from the Loire-Atlantique portal, else the copy bundled at seed
      * time (`assets/seed/bacs_de_loire.zip`). The returned cleanup deletes the temporary bacs file.
      */
-    private suspend fun withBacs(zip: File): Pair<GtfsSource, () -> Unit> {
+    private suspend fun withBacs(main: GtfsSource): Pair<GtfsSource, () -> Unit> {
         val bacs = File(context.cacheDir, "bacs_de_loire.zip")
         val fetched = runCatching {
             val listing = openData.download(BacsDeLoire.EXPORTS_URL).string()
@@ -95,9 +110,31 @@ class TransitNetworkRepository @Inject constructor(
         }.isSuccess
         if (!fetched) {
             runCatching { context.assets.open(BACS_ASSET_PATH).use { input -> bacs.outputStream().use { input.copyTo(it) } } }
-                .onFailure { bacs.delete(); return GtfsSource.zip(zip) to {} }
+                .onFailure { bacs.delete(); return main to {} }
         }
-        return GtfsSource.zip(zip).appending(GtfsSource.zip(bacs), BacsDeLoire.SPEC) to { bacs.delete() }
+        return main.appending(GtfsSource.zip(bacs), BacsDeLoire.SPEC) to { bacs.delete() }
+    }
+
+    /**
+     * [main] with the SNCF trains (TER, tram-train) between the métropole's stations appended (see
+     * [SncfTrains]): the national SNCF GTFS (~5.5 MB) downloaded and streamed down to its trains here
+     * ([SncfTrains.extract], a few seconds: 82 MB of stop_times read twice), else the extract bundled at
+     * seed time (`assets/seed/sncf_trains.zip`). The returned cleanup deletes the temporary files.
+     */
+    private suspend fun withTrains(main: GtfsSource): Pair<GtfsSource, () -> Unit> {
+        val national = File(context.cacheDir, "sncf-gtfs.zip")
+        val trains = File(context.cacheDir, "sncf_trains.zip")
+        val extracted = runCatching {
+            openData.download(SncfTrains.GTFS_URL).byteStream().use { input -> national.outputStream().buffered().use { input.copyTo(it) } }
+            val stats = trains.outputStream().buffered().use { SncfTrains.extract(GtfsSource.zip(national), it) }
+            check(stats.trips > 0) { "no train in the SNCF GTFS" }
+        }.isSuccess
+        national.delete()
+        if (!extracted) {
+            runCatching { context.assets.open(TRAINS_ASSET_PATH).use { input -> trains.outputStream().use { input.copyTo(it) } } }
+                .onFailure { trains.delete(); return main to {} }
+        }
+        return main.appending(GtfsSource.zip(trains), SncfTrains.SPEC) to { trains.delete() }
     }
 
     /**
@@ -168,7 +205,9 @@ class TransitNetworkRepository @Inject constructor(
         runCatching {
             val current = index().network
             val feed = feedResolver.latest()
-            if (feed.key == current.feedId) return@runCatching false
+            // Same publication: nothing to do - unless it was converted by a version without the trains.
+            val hasTrains = current.routes.any { it.mode == RouteMode.RAIL } || File(dir, TRAINS_MARKER).isFile
+            if (feed.key == current.feedId && hasTrains) return@runCatching false
             val today = LocalDate.now(ZoneId.of(current.timezone))
             val currentStillValid = current.covers(today) && current.covers(today.plusDays(EXPIRY_MARGIN_DAYS))
             if (!allowMetered && currentStillValid && connectivity.isMetered.first()) return@runCatching false
@@ -210,7 +249,7 @@ class TransitNetworkRepository @Inject constructor(
                         kotlinx.coroutines.delay(20)
                     }
                 }
-                val (source, cleanup) = withBacs(zip)
+                val (source, cleanup) = withAppendedFeeds(zip)
                 val converted = try {
                     withContext(Dispatchers.Default) {
                         withCarriedOverData(
@@ -251,7 +290,7 @@ class TransitNetworkRepository @Inject constructor(
             openData.download(feed.url).byteStream().use { input ->
                 zip.outputStream().buffered().use { input.copyTo(it) }
             }
-            val (source, cleanup) = withBacs(zip)
+            val (source, cleanup) = withAppendedFeeds(zip)
             val converted = try {
                 withContext(Dispatchers.Default) {
                     withCarriedOverData(GtfsConverter(source, feedId = feed.key).convert(), current)
@@ -269,6 +308,7 @@ class TransitNetworkRepository @Inject constructor(
             pointerTmp.writeText(feed.key)
             if (!pointerTmp.renameTo(pointer)) throw java.io.IOException("cannot update network pointer")
             _index.value = indexOf(reloaded)
+            File(dir, TRAINS_MARKER).writeText("") // converted with the trains (even if none could be had)
             dir.listFiles()?.filter { it.name.endsWith(".bin") && it != target }?.forEach { it.delete() }
         } finally {
             zip.delete()
@@ -295,6 +335,10 @@ class TransitNetworkRepository @Inject constructor(
         const val SEED_ASSET_PATH = "seed/network.bin"
         const val WALK_GRAPH_ASSET_PATH = "seed/walk_graph.bin"
         const val BACS_ASSET_PATH = "seed/bacs_de_loire.zip"
+        const val TRAINS_ASSET_PATH = "seed/sncf_trains.zip"
+
+        /** In the network directory: the installed network was converted by a version that appends the trains. */
+        private const val TRAINS_MARKER = "trains"
 
         private const val CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000L
 

@@ -87,6 +87,8 @@ them on the phone (`LineMapRepository`) and keeps showing the previous ones mean
 - **Hidden lines (`LineStyle.Kind.HIDDEN`)**: school runs (< `MIN_TRIPS` = 20 trips in the feed: the 1xx lines,
   LCE, CNO) and the night lines NC/NN/NO/NS, as on the official map. NA (airport shuttle) is drawn.
   Their stops keep a marker in the app (at the GTFS position) so they can still be tapped.
+  The SNCF trains (`RouteMode.RAIL`, TER and tram-train) are hidden too: not Naolib lines, absent
+  from the official map; their stations keep a marker the same way.
 
 ### Snapping (`insert`)
 

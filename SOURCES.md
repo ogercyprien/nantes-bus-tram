@@ -15,6 +15,7 @@ Sources covered:
 | **Open data — Okina real-time** | `api.okina.fr` | Okina gateway serving Nantes Métropole's open real-time feeds (SIRI, GTFS-RT) |
 | **transport.data.gouv.fr** | `transport.data.gouv.fr` | National access point: catalogue, validators, a GTFS-RT proxy |
 | **Géoplateforme** | `data.geopf.fr` | IGN/BAN geocoding (open) |
+| **SNCF GTFS** | `eu.ftp.opendatasoft.com/sncf/plandata/` | National SNCF timetable (TGV, Intercités, TER, tram-train), published by SNCF Voyageurs |
 | **OpenStreetMap** | `tile.openstreetmap.org`, Geofabrik extracts | Basemap tiles; the extract feeds the walking graph and the ride paths the line map is drawn from |
 
 `CLAUDE.md` § "Data sources" holds additional implementation detail for the sources the app
@@ -130,6 +131,13 @@ the web front-end's JS bundle) and verified live. It can change without notice.
   - walk legs carry `pathLinks[]` WKT **street geometry**
   - transit legs carry `concernedStops` (external_id) and `PTRide.Direction.Id` (= board direction id)
   - Navibus boats are reported as bus
+  - **SNCF trains** (checked 2026-11-10, trips of 2026-11-12): legs with `Operator.Code` `SNCF`,
+    `line.external_id` `EXTERNAL`, stop `importId` `OCETrain TER-<UIC>` (TER lines C2 Nantes - Savenay,
+    C4 Nantes - Ancenis, C42 Ancenis - Savenay, C6 Nantes - Clisson, C10 Nantes - Pornic, C11 Nantes -
+    St-Gilles, P2 Nantes - Le Croisic) or `OCETramTrain-<UIC>` (tram-train C7 Nantes - Châteaubriant,
+    reported as `TRAMWAY`): Thouaré, Mauves, Couëron, Chantenay, Pont-Rousseau, Bouaye, Pas Enchantés,
+    Frêne Rond, Vertou, La Chapelle Centre, Erdre-Active, Babinière, Haluchère. Never a TGV/Intercités.
+    The stops' `linked_lines` (§2.2) never list them. Used as the reference for §6c.
 - **No trip-exclusion parameter.** Avoiding a given trip means re-searching from just too late.
 
 ### 2.6 Itinerary autocomplete — `GET /api/autocomplete/itinerary?q=`
@@ -504,6 +512,31 @@ listing uses its own private key; not for reuse.
 - The official Naolib planner uses them (leg "B1"); the Naolib GTFS doesn't contain them.
 - Also on transport.data.gouv.fr: the regional aggregate GTFS (`mobi-iti-pdl.okina.fr/.../gtfs_global.zip`,
   every Pays de la Loire network) - not needed.
+
+## 6c. SNCF trains in the métropole (TER, tram-train) - used
+
+- Dataset "Réseau SNCF TGV, Intercités et TER" on transport.data.gouv.fr (`horaires-sncf`,
+  `6853c089b3ed5781f6adfdf7`, SNCF, ODbL 1.0): GTFS
+  `https://eu.ftp.opendatasoft.com/sncf/plandata/Export_OpenData_SNCF_GTFS_NewTripId.zip`, republished
+  daily under that same name (2026-11-10: 5.5 MB zip, `feed_info` 2026-11-09 -> 2027-04-30; 82 MB
+  `stop_times.txt`, 10 MB `trips.txt`; `calendar_dates.txt` only, no `calendar.txt`). The older
+  `eu.ftp.opendatasoft.com/sncf/gtfs/export-ter-gtfs-last.zip` (TER only) is frozen at 2025-01-22: don't.
+- Ids: stop points `StopPoint:OCE<kind>-<UIC>` with kind `Train TER`, `TramTrain`, `Car TER` (coach),
+  `TGV INOUI`, `INTERCITES`, `OUIGO`… under `StopArea:OCE<UIC>`; Nantes = 87481002 (one stop point
+  per kind). Route ids `FR:Line::<uuid>:`, several per line ("K1 Orléans - Le Croisic" / "K1 Orléans -
+  Nantes - Le Croisic"); **short names are reused across regions** (C42 is also Nancy - St-Dié, C10
+  Clermont - Thiers). `trip_headsign` = the train number; `direction_id` consistent per line.
+  `route_type` 2, but **0 for the tram-train C7**; colours: C lines 0749FF, P 006600, K BF005F, C6/C7 none.
+- Stations inside Nantes Métropole (16): Nantes, Chantenay, La Basse Indre - Saint-Herblain, Couëron,
+  Thouaré, Mauves-sur-Loire, Rezé Pont-Rousseau, Bouaye, Saint-Sébastien Pas Enchantés / Frêne Rond,
+  Vertou; tram-train Haluchère Batignolles Beaujoire, Babinière, Erdre-Active, La Chapelle Centre,
+  La Chapelle - Aulnay. Just outside: Le Cellier, Saint-Étienne-de-Montluc, Sucé-sur-Erdre,
+  La Haie-Fouassière, Port-Saint-Père, Sainte-Pazanne.
+- Trains calling at ≥ 2 of them (feed of 2026-11-09): 673 trips, 2,791 calls, 56 services, lines
+  C2, C4, C42, C6, C7, C10, C11, P2, P5, P12, K2, K14 (+ a few coaches, not kept). The official
+  planner also uses P2 (Nantes -> Couëron, §2.5): every regional train, not only the C lines.
+- No real time used (SNCF has GTFS-RT / SIRI Lite feeds, on transport.data.gouv.fr's proxy; not
+  wired in).
 
 ## 7. Other open sources in use
 

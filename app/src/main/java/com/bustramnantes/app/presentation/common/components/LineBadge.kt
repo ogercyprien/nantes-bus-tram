@@ -44,7 +44,8 @@ private fun metricsFor(size: LineBadgeSize): LineBadgeMetrics = when (size) {
 /**
  * Line badge: a circular pill for [TransportMode.BUS], a taller rounded-rectangle
  * pill for [TransportMode.TRAM] (matches physical Nantes signage), a boat hull for the boats
- * ([TransportMode.FERRY] Navibus, [TransportMode.BAC]). Background = line color,
+ * ([TransportMode.FERRY] Navibus, [TransportMode.BAC]), a square-cornered plate for the SNCF trains
+ * ([TransportMode.TRAIN], "TER C4": the long label needs the width). Background = line color,
  * label color = line text color, contrast-corrected to WCAG AA if the API-supplied pair fails
  * (see [ensureAccessibleTextColor]).
  *
@@ -88,11 +89,13 @@ fun LineBadge(
     val shape = when (mode) {
         TransportMode.TRAM -> RoundedCornerShape(percent = 40)
         TransportMode.FERRY, TransportMode.BAC -> BoatHullShape
+        TransportMode.TRAIN -> RoundedCornerShape(percent = 12)
         TransportMode.BUS -> CircleShape
     }
     val horizontalPadding = when (mode) {
         TransportMode.TRAM -> 10.dp
         TransportMode.FERRY, TransportMode.BAC -> 6.dp
+        TransportMode.TRAIN -> 6.dp
         TransportMode.BUS -> 4.dp
     }
     val isBoat = mode == TransportMode.FERRY || mode == TransportMode.BAC

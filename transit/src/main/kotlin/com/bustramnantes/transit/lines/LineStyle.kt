@@ -95,6 +95,8 @@ class LineStyle(private val routes: List<MapRoute>) {
                 when {
                     route.mode == RouteMode.TRAM -> Kind.TRAM
                     route.mode == RouteMode.FERRY -> Kind.BOAT
+                    // The SNCF trains (TER, tram-train) aren't Naolib lines: not drawn (README).
+                    route.mode == RouteMode.RAIL -> Kind.HIDDEN
                     isMajor(route.shortName) -> Kind.MAJOR
                     route.shortName in NIGHT -> Kind.HIDDEN
                     trips[r] < MIN_TRIPS -> Kind.HIDDEN
