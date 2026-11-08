@@ -9,6 +9,19 @@ enum class TimeSourceType {
 }
 
 /**
+ * A later run of a [JourneySection.Transit] leg's line that would do the same ride: [time] is its
+ * departure from the boarding stop (the board's prediction when [isRealtime]), [tripId] the run as
+ * `"<trip>@<service day>"` (how the board's departure is found again).
+ */
+data class FollowingDeparture(
+    val time: Instant,
+    val tripId: String?,
+    val isRealtime: Boolean = false,
+    /** The board lists this run as a suspected phantom: shown struck through, never counted on. */
+    val isSuspectedPhantom: Boolean = false,
+)
+
+/**
  * One stop served by a [JourneySection.Transit] leg, from boarding to alighting. [stopId] is the
  * app's stop id ([com.bustramnantes.app.domain.model.Stop.id], a GTFS StopPlace id) - tapping it opens
  * the stop; [lat]/[lon] are the quay's position.
@@ -66,6 +79,14 @@ sealed interface JourneySection {
          * check, only for legs departing soon enough for the board to know.
          */
         val isSuspectedPhantom: Boolean = false,
+        /**
+         * The next runs that would do this same ride (same line, boarding here, reaching the same
+         * alighting stop), earliest first - "puis à 10:42, 10:51". Timetable times from the planner
+         * (`followingRides` in `:transit`); the itinerary real-time check puts the board's
+         * prediction on those it tracks and flags its suspected phantoms (see
+         * [com.bustramnantes.app.domain.usecase.tagPhantomLegs]). Empty for a last run.
+         */
+        val followingDepartures: List<FollowingDeparture> = emptyList(),
     ) : JourneySection
 
     /** A walking segment between two points. */

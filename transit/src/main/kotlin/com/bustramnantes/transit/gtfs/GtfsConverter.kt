@@ -114,6 +114,8 @@ class GtfsConverter(
         val quayLat: DoubleArray,
         val quayLon: DoubleArray,
         val quayIndexById: Map<String, Int>,
+        /** Per quay, `wheelchair_boarding` with a platform's "0"/blank resolved to its StopPlace's. */
+        val quayWheelchair: ByteArray,
     )
 
     private class RawPlace(val number: Int, val name: String, val lat: Double, val lon: Double, val wheelchair: Boolean)
@@ -121,7 +123,8 @@ class GtfsConverter(
     private fun readStops(): Stops {
         val places = ArrayList<RawPlace>()
         val placeIndexById = HashMap<String, Int>()
-        class RawQuay(val id: String, val number: Int, val parent: String, val lat: Double, val lon: Double, val name: String)
+        class RawQuay(val id: String, val number: Int, val parent: String, val lat: Double, val lon: Double, val name: String, val wheelchair: Byte)
+        val placeWheelchair = HashMap<String, Byte>()
         val quays = ArrayList<RawQuay>()
         csv("stops.txt") { r ->
             val id = r.requireColumn("stop_id")
@@ -137,9 +140,10 @@ class GtfsConverter(
                 when (row[type].ifBlank { "0" }) {
                     "1" -> {
                         placeIndexById[stopId] = places.size
+                        placeWheelchair[stopId] = wheelchairCode(row[wheelchair])
                         places += RawPlace(number, row[name], row[lat].toDouble(), row[lon].toDouble(), row[wheelchair] == "1")
                     }
-                    "0" -> quays += RawQuay(stopId, number, row[parent], row[lat].toDouble(), row[lon].toDouble(), row[name])
+                    "0" -> quays += RawQuay(stopId, number, row[parent], row[lat].toDouble(), row[lon].toDouble(), row[name], wheelchairCode(row[wheelchair]))
                     else -> Unit // entrances, nodes, boarding areas: not needed
                 }
             }
@@ -161,6 +165,11 @@ class GtfsConverter(
             quayLat = DoubleArray(quays.size) { quays[it].lat },
             quayLon = DoubleArray(quays.size) { quays[it].lon },
             quayIndexById = quays.indices.associateBy { quays[it].id },
+            // GTFS: a platform's "0" (or blank) inherits its parent station's value.
+            quayWheelchair = ByteArray(quays.size) { i ->
+                quays[i].wheelchair.takeIf { it != TransitNetwork.WHEELCHAIR_UNKNOWN }
+                    ?: placeWheelchair[quays[i].parent] ?: TransitNetwork.WHEELCHAIR_UNKNOWN
+            },
         )
     }
 
@@ -224,6 +233,8 @@ class GtfsConverter(
         val headsign: IntArray,
         val shape: IntArray,
         val vj: IntArray,
+        /** Per original trip, `wheelchair_accessible` ([TransitNetwork.WHEELCHAIR_YES] …). */
+        val wheelchair: ByteArray,
         val headsigns: List<String>,
         val shapeIds: List<String>,
         val index: TripIndex,
@@ -231,7 +242,7 @@ class GtfsConverter(
 
     private fun readTrips(routeIndex: Map<String, Int>, calendar: Calendar): Trips {
         val route = IntList(); val service = IntList(); val direction = IntList()
-        val headsign = IntList(); val shape = IntList(); val vj = IntList()
+        val headsign = IntList(); val shape = IntList(); val vj = IntList(); val wheelchair = ArrayList<Byte>()
         val headsigns = Interner(); val shapeIds = Interner()
         val index = TripIndex(calendar.serviceIndex)
         csv("trips.txt") { r ->
@@ -241,6 +252,7 @@ class GtfsConverter(
             val hs = r.column("trip_headsign")
             val dir = r.column("direction_id")
             val sh = r.column("shape_id")
+            val wa = r.column("wheelchair_accessible")
             r.forEachRow { row ->
                 val ri = routeIndex[row[rid]] ?: return@forEachRow
                 val si = calendar.serviceIndex[row[sid]] ?: return@forEachRow // service never runs
@@ -251,9 +263,10 @@ class GtfsConverter(
                 headsign += headsigns.intern(row[hs])
                 shape += if (sh < 0 || row[sh].isBlank()) -1 else shapeIds.intern(row[sh])
                 vj += TransitNetwork.parseVehicleJourneyNumber(tripId) ?: -1
+                wheelchair += if (wa < 0) TransitNetwork.WHEELCHAIR_UNKNOWN else wheelchairCode(row[wa])
             }
         }
-        return Trips(route.size, route.toArray(), service.toArray(), direction.toArray(), headsign.toArray(), shape.toArray(), vj.toArray(), headsigns.values, shapeIds.values, index)
+        return Trips(route.size, route.toArray(), service.toArray(), direction.toArray(), headsign.toArray(), shape.toArray(), vj.toArray(), wheelchair.toByteArray(), headsigns.values, shapeIds.values, index)
     }
 
     // ---------------------------------------------------------------- stop_times
@@ -397,9 +410,12 @@ class GtfsConverter(
         val uniqueCount = times.uniquePattern.size
         val uniqueBits = Array(uniqueCount) { LongArray(words) }
         val uniqueHeadsign = IntArray(uniqueCount) { -1 }
+        // The least accessible of the merged trips (no > unknown > yes): never promise a ramp a copy lacks.
+        val uniqueWheelchair = ByteArray(uniqueCount) { TransitNetwork.WHEELCHAIR_YES }
         for (t in 0 until trips.count) {
             val u = times.tripUnique[t]
             if (u < 0) continue
+            uniqueWheelchair[u] = leastAccessible(uniqueWheelchair[u], trips.wheelchair[t])
             val src = calendar.bits[trips.service[t]]
             val dst = uniqueBits[u]
             for (w in 0 until words) dst[w] = dst[w] or src[w]
@@ -492,7 +508,22 @@ class GtfsConverter(
             vjNumbers = IntArray(sortedPairs.size) { (sortedPairs[it] ushr 32).toInt() },
             vjTrips = IntArray(sortedPairs.size) { sortedPairs[it].toInt() },
             shapes = shapeList.toTypedArray(),
+            quayWheelchair = stops.quayWheelchair,
+            tripWheelchair = ByteArray(uniqueCount) { uniqueWheelchair[order[it]] },
         )
+    }
+
+    /** GTFS `wheelchair_*` text -> [TransitNetwork.WHEELCHAIR_YES] / [TransitNetwork.WHEELCHAIR_NO] / unknown. */
+    private fun wheelchairCode(value: String): Byte = when (value.trim()) {
+        "1" -> TransitNetwork.WHEELCHAIR_YES
+        "2" -> TransitNetwork.WHEELCHAIR_NO
+        else -> TransitNetwork.WHEELCHAIR_UNKNOWN
+    }
+
+    private fun leastAccessible(a: Byte, b: Byte): Byte = when {
+        a == TransitNetwork.WHEELCHAIR_NO || b == TransitNetwork.WHEELCHAIR_NO -> TransitNetwork.WHEELCHAIR_NO
+        a == TransitNetwork.WHEELCHAIR_UNKNOWN || b == TransitNetwork.WHEELCHAIR_UNKNOWN -> TransitNetwork.WHEELCHAIR_UNKNOWN
+        else -> TransitNetwork.WHEELCHAIR_YES
     }
 
     // ---------------------------------------------------------------- helpers

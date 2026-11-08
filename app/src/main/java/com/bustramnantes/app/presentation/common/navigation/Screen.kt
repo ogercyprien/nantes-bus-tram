@@ -103,6 +103,12 @@ sealed class Screen(val route: String) {
 
         /** See [ITINERARY_TIME_MODE_RESULT_KEY]. Written last; its presence triggers the update. */
         const val ITINERARY_DEPARTURE_AT_RESULT_KEY = "itineraryDepartureAtResult"
+
+        /**
+         * The itinerary results swapped Départ and Arrivée in place: `true` when the form must swap
+         * too when it resumes (toggled per swap, so two swaps cancel out). Removed once applied.
+         */
+        const val ITINERARY_SWAPPED_RESULT_KEY = "itinerarySwappedResult"
     }
 
     /** Bottom-nav tab - network Map. */

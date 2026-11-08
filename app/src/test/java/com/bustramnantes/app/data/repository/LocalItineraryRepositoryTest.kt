@@ -1,7 +1,9 @@
 package com.bustramnantes.app.data.repository
 
 import com.bustramnantes.app.data.network.NetworkIndex
+import com.bustramnantes.app.domain.model.ItineraryFilters
 import com.bustramnantes.app.domain.model.ItineraryTimePreference
+import com.bustramnantes.app.domain.model.TransportMode
 import com.bustramnantes.app.domain.model.JourneySection
 import com.bustramnantes.app.domain.model.TimeSourceType
 import com.bustramnantes.app.presentation.common.utils.parseWktLineString
@@ -88,5 +90,62 @@ class LocalItineraryRepositoryTest {
         val now = LocalDateTime(2026, 10, 13, 8, 20).toInstant(paris)
         val j = planJourneys(index, 0.0, 0.0, 0.0, 0.0, ItineraryTimePreference.Now, fromStopId = alpha, toStopId = gamma, now = now).first()
         assertEquals("08:30", hm(j.departureTime))
+    }
+
+    @Test
+    fun `excluded line or mode is planned around`() {
+        // Alpha -> Delta normally rides T1 then B3 (08:28); without B3 the planner takes B2 (08:35).
+        val noB3 = planJourneys(
+            index, 0.0, 0.0, 0.0, 0.0, departAt(7, 55), fromStopId = alpha, toStopId = delta,
+            filters = ItineraryFilters(excludedLineIds = setOf("FR_NAOLIB:Line:B3")),
+        ).first()
+        val lines = noB3.sections.filterIsInstance<JourneySection.Transit>().map { it.lineNumber }
+        assertEquals(listOf("T1", "B2"), lines)
+        assertEquals("08:35", hm(noB3.arrivalTime))
+        // Every bus off: the tram alone can't reach Delta.
+        val noBus = planJourneys(
+            index, 0.0, 0.0, 0.0, 0.0, departAt(7, 55), fromStopId = alpha, toStopId = delta,
+            filters = ItineraryFilters(excludedModes = setOf(TransportMode.BUS)),
+        )
+        assertTrue(noBus.none { j -> j.sections.any { it is JourneySection.Transit } })
+    }
+
+    @Test
+    fun `each ride lists the next runs doing the same ride`() {
+        val ride = planJourneys(index, 0.0, 0.0, 0.0, 0.0, departAt(7, 55), fromStopId = alpha, toStopId = gamma)
+            .first().sections.single() as JourneySection.Transit
+        assertEquals("08:00", hm(ride.departureTime))
+        // 08:30 reaches Gamma; the noon short run (Alpha -> Beta) doesn't; the 00:50 is past the 3 h horizon.
+        assertEquals(listOf("08:30"), ride.followingDepartures.map { hm(it.time) })
+        assertTrue(ride.followingDepartures.single().tripId!!.endsWith("@2026-10-13"))
+        assertTrue(ride.followingDepartures.none { it.isRealtime })
+        // An excluded run (a phantom) is never offered as a following one either.
+        val banned = ride.followingDepartures.single().tripId!!
+        val again = planJourneys(index, 0.0, 0.0, 0.0, 0.0, departAt(7, 55), fromStopId = alpha, toStopId = gamma, excludedTripIds = setOf(banned))
+            .first().sections.single() as JourneySection.Transit
+        assertTrue(again.followingDepartures.isEmpty())
+    }
+
+    @Test
+    fun `accessible only rides marked vehicles from marked quays`() {
+        fun rides(filters: ItineraryFilters, h: Int, m: Int) =
+            planJourneys(index, 0.0, 0.0, 0.0, 0.0, departAt(h, m), fromStopId = alpha, toStopId = gamma, filters = filters)
+                .mapNotNull { j -> j.sections.firstNotNullOfOrNull { it as? JourneySection.Transit } }
+        val wheelchair = ItineraryFilters(accessibleOnly = true)
+        // The 08:30 tram is marked not accessible: none within the two hours, and not offered as a following run either.
+        assertEquals(listOf("08:30"), rides(ItineraryFilters(), 8, 5).map { hm(it.departureTime) })
+        assertTrue(rides(wheelchair, 8, 5).isEmpty())
+        val first = rides(wheelchair, 7, 55).single()
+        assertEquals("08:00", hm(first.departureTime))
+        assertTrue(first.followingDepartures.isEmpty())
+    }
+
+    @Test
+    fun `limiting the walk shrinks the walk to the stops`() {
+        // ~1.2 km north of Alpha: within the usual 1.5 km, beyond the 600 m / 1 km of "limiter la marche".
+        fun transit(filters: ItineraryFilters) = planJourneys(index, 47.2108, -1.56, 0.0, 0.0, departAt(7, 30), toStopId = gamma, filters = filters)
+            .filter { j -> j.sections.any { it is JourneySection.Transit } }
+        assertTrue(transit(ItineraryFilters()).isNotEmpty())
+        assertTrue(transit(ItineraryFilters(lessWalking = true)).isEmpty())
     }
 }

@@ -34,10 +34,14 @@ import kotlin.math.roundToInt
  * positions (the seed-time crosswalk) are gone, every position is the GTFS one. Versions 1 to 3 are
  * still read, the two fields skipped (their positions may be the official ones until the next
  * refresh: they only place the few stop dots off the line map and sort search by distance).
+ * **5** = + an optional accessibility section (a boolean, then one byte per quay - GTFS
+ * `wheelchair_boarding`, a platform's "0" resolved to its StopPlace's - and one byte per trip -
+ * `wheelchair_accessible`; see [TransitNetwork.quayWheelchair]). Versions 1 to 4 are still read
+ * (no such data: the "accessible" itinerary filter falls back to the StopPlaces' own flag).
  */
 object NetworkFormat {
-    const val VERSION = 4
-    private val READABLE = setOf(1, 2, 3, 4)
+    const val VERSION = 5
+    private val READABLE = setOf(1, 2, 3, 4, 5)
     private val MAGIC = "NAOLNETW".toByteArray(Charsets.US_ASCII)
 
     fun write(network: TransitNetwork, out: OutputStream) {
@@ -145,6 +149,11 @@ object NetworkFormat {
                     }
                 }
             }
+
+            val qw = quayWheelchair
+            val tw = tripWheelchair
+            d.writeBoolean(qw != null && tw != null)
+            if (qw != null && tw != null) { d.write(qw); d.write(tw) }
         }
         d.flush()
         // Finish (not close) the deflate stream: `out` belongs to the caller.
@@ -276,6 +285,13 @@ object NetworkFormat {
             null
         }
 
+        var quayWheelchair: ByteArray? = null
+        var tripWheelchair: ByteArray? = null
+        if (version >= 5 && d.readBoolean()) {
+            quayWheelchair = ByteArray(quayCount).also(d::readFully)
+            tripWheelchair = ByteArray(tripPattern.size).also(d::readFully)
+        }
+
         return TransitNetwork(
             formatVersion = version, feedId = feedId, validFrom = validFrom, dayCount = dayCount, timezone = timezone,
             routes = routes, stopPlaces = stopPlaces,
@@ -286,6 +302,7 @@ object NetworkFormat {
             profileArrivals = profileArr.requireNoNulls(), profileDepartures = profileDep.requireNoNulls(),
             serviceSets = serviceSets, vjNumbers = vjNumbers, vjTrips = vjTrips, shapes = shapes,
             footpaths = footpaths, rideShapes = rideShapes,
+            quayWheelchair = quayWheelchair, tripWheelchair = tripWheelchair,
         )
     }
 

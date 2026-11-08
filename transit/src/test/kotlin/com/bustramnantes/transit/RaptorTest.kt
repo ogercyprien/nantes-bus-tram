@@ -5,6 +5,7 @@ import com.bustramnantes.transit.gtfs.GtfsSource
 import com.bustramnantes.transit.raptor.AccessPoint
 import com.bustramnantes.transit.raptor.RaptorLeg
 import com.bustramnantes.transit.raptor.RaptorRouter
+import com.bustramnantes.transit.raptor.RideOptions
 import com.bustramnantes.transit.raptor.TripInstance
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -116,5 +117,81 @@ class RaptorTest {
         val j = router.departAfter(access, quays(3), at(tuesday, 7, 0), maxJourneys = 1).single()
         assertEquals("07:55", hm(j.departureEpochSecond))
         assertEquals(400, (j.legs.first() as RaptorLeg.Access).meters)
+    }
+
+    @Test
+    fun `excluded route is planned around, not just hidden`() {
+        // Alpha -> Delta normally takes T1 then B3 (08:28); without B3 the planner finds the B2 change (08:35).
+        val b3 = net.routeIndex("B3")!!
+        val j = router.departAfter(quays(1), quays(4), at(tuesday, 7, 55), maxJourneys = 1, excludedRoutes = setOf(b3)).single()
+        assertEquals("08:35", hm(j.arrivalEpochSecond))
+        assertTrue(j.rides.none { net.patterns[it.pattern].route == b3 })
+        // Arrive-by honours it too: B2 needs the 08:00 tram to reach Delta by 08:40.
+        val back = router.arriveBy(quays(1), quays(4), at(tuesday, 8, 40), maxJourneys = 1, excludedRoutes = setOf(b3)).single()
+        assertEquals("08:35", hm(back.arrivalEpochSecond))
+        assertTrue(back.rides.none { net.patterns[it.pattern].route == b3 })
+    }
+
+    @Test
+    fun `excluding the only line leaves no journey`() {
+        val t1 = net.routeIndex("T1")!!
+        assertTrue(router.departAfter(quays(1), quays(3), at(tuesday, 7, 55), excludedRoutes = setOf(t1)).isEmpty())
+        assertTrue(router.arriveBy(quays(1), quays(3), at(tuesday, 9, 0), excludedRoutes = setOf(t1)).isEmpty())
+    }
+
+    @Test
+    fun `following rides only count runs that reach the alighting quay`() {
+        val t1 = net.routeIndex("T1")!!
+        val alpha = net.quayIndex("FR_NAOLIB:Quay:11")!!
+        val beta = net.quayIndex("FR_NAOLIB:Quay:21")!!
+        val gamma = net.quayIndex("FR_NAOLIB:Quay:31")!!
+        val day = 24L * 3600
+        // To Gamma: the 12:00 short run (Alpha -> Beta) is not offered; the after-midnight run is, on Tuesday's service day.
+        val toGamma = net.followingRides(t1, alpha, gamma, at(tuesday, 8, 0), count = 2, horizonSeconds = day)
+        assertEquals(listOf("08:30", "00:50"), toGamma.map { hm(it.departureEpochSecond) })
+        assertEquals("08:42", hm(toGamma[0].arrivalEpochSecond))
+        assertEquals(tuesday, toGamma[1].serviceDay)
+        // To Beta the short run counts.
+        val toBeta = net.followingRides(t1, alpha, beta, at(tuesday, 8, 0), count = 2, horizonSeconds = day)
+        assertEquals(listOf("08:30", "12:00"), toBeta.map { hm(it.departureEpochSecond) })
+        // Excluded runs are skipped; the default horizon (3 h) stops before noon.
+        val skip = setOf(net.tripsForVehicleJourney(101).single() to tuesday)
+        assertEquals(listOf("12:00"), net.followingRides(t1, alpha, beta, at(tuesday, 8, 0), count = 2, excluded = skip, horizonSeconds = day).take(1).map { hm(it.departureEpochSecond) })
+        assertTrue(net.followingRides(t1, alpha, gamma, at(tuesday, 8, 0), count = 2, excluded = skip).isEmpty())
+        // Wrong way round: nothing.
+        assertTrue(net.followingRides(t1, gamma, alpha, at(tuesday, 7, 0), count = 2, horizonSeconds = day).isEmpty())
+    }
+
+    @Test
+    fun `accessible only boards marked quays and vehicles`() {
+        val wheelchair = RideOptions(accessibleOnly = true)
+        // The 08:30 tram (101) is marked not accessible: next accessible run to Gamma is the 00:50.
+        val j = router.departAfter(quays(1), quays(3), at(tuesday, 8, 5), maxJourneys = 1, windowSeconds = 24L * 3600, options = wheelchair).single()
+        assertEquals("00:50", hm(j.departureEpochSecond))
+        assertEquals("08:30", hm(router.departAfter(quays(1), quays(3), at(tuesday, 8, 5), maxJourneys = 1).single().departureEpochSecond))
+        // Delta's and Epsilon's quays have no accessibility data: never used.
+        assertTrue(router.departAfter(quays(1), quays(4), at(tuesday, 7, 55), options = wheelchair).isEmpty())
+        // Gamma's quay 32 is marked not accessible although Gamma is: no boarding there.
+        assertTrue(router.departAfter(quays(3), quays(1), at(tuesday, 8, 0), options = wheelchair).isEmpty())
+        // Arrive-by too.
+        val back = router.arriveBy(quays(1), quays(3), at(tuesday, 8, 45), maxJourneys = 1, options = wheelchair).single()
+        assertEquals("08:00", hm(back.departureEpochSecond))
+    }
+
+    @Test
+    fun `a transfer walk longer than the cap is not taken`() {
+        // The ~250 m Gamma -> Epsilon walk is over a 100 m cap: the same-quay B2 change at Beta instead.
+        val j = router.departAfter(quays(1), quays(4), at(tuesday, 7, 55), maxJourneys = 1, options = RideOptions(maxTransferMeters = 100)).single()
+        assertEquals("08:35", hm(j.arrivalEpochSecond))
+        assertTrue(j.legs.none { it is RaptorLeg.Transfer })
+    }
+
+    @Test
+    fun `following rides can be limited to accessible vehicles`() {
+        val t1 = net.routeIndex("T1")!!
+        val alpha = net.quayIndex("FR_NAOLIB:Quay:11")!!
+        val gamma = net.quayIndex("FR_NAOLIB:Quay:31")!!
+        val rides = net.followingRides(t1, alpha, gamma, at(tuesday, 8, 0), count = 1, horizonSeconds = 24L * 3600, accessibleOnly = true)
+        assertEquals(listOf("00:50"), rides.map { hm(it.departureEpochSecond) })
     }
 }

@@ -1,12 +1,15 @@
 package com.bustramnantes.app.presentation.itinerary
 
 import com.bustramnantes.app.domain.model.Disruption
+import com.bustramnantes.app.domain.model.ItineraryFilters
 import com.bustramnantes.app.domain.model.ItineraryTimePreference
 import com.bustramnantes.app.domain.model.Journey
 import com.bustramnantes.app.domain.model.JourneySection
 import com.bustramnantes.app.domain.model.Line
 import com.bustramnantes.app.presentation.common.navigation.ItineraryTimeMode
+import com.bustramnantes.app.presentation.search.DepartureTimeMode
 import kotlinx.datetime.LocalDate
+import kotlinx.datetime.LocalDateTime
 
 /**
  * MVI state for [ItineraryResultsScreen] - a single `UiState` sealed class via `StateFlow`.
@@ -21,8 +24,11 @@ sealed interface ItineraryResultsUiState {
 
     data class Error(val message: String) : ItineraryResultsUiState
 
-    /** No journeys found for this from/to pair (still a successful API call). */
-    data object Empty : ItineraryResultsUiState
+    /**
+     * No journeys found for this from/to pair (still a successful search). [filtered] = the search
+     * excluded modes or lines, so the screen offers to reset them.
+     */
+    data class Empty(val filtered: Boolean = false) : ItineraryResultsUiState
 
     data class Success(
         val journeys: List<Journey>,
@@ -90,6 +96,24 @@ sealed interface ItineraryResultsEvent {
     /** "Arriver plus tard": same search, 15 min later ("maintenant" becomes "Partir à" now + 15). */
     data object ShiftLater : ItineraryResultsEvent
 
+    /**
+     * New "Modes" / "Lignes" filters, confirmed from their sheet ("Voir les résultats"): the same
+     * search is re-planned without those lines (no-op when unchanged).
+     */
+    data class ApplyFilters(val filters: ItineraryFilters) : ItineraryResultsEvent
+
+    /** Every mode and line allowed again ("Réinitialiser"), then re-planned. */
+    data object ResetFilters : ItineraryResultsEvent
+
+    /** The "Tri" chip: reorders the cards, no new search. */
+    data class SetSort(val sort: ItinerarySort) : ItineraryResultsEvent
+
+    /** The time chip's picker: search again for [preference] (maintenant / partir à / arriver à). */
+    data class ChangeTime(val preference: ItineraryTimePreference) : ItineraryResultsEvent
+
+    /** The top bar's swap button: Départ <-> Arrivée, re-planned in place. */
+    data object SwapEndpoints : ItineraryResultsEvent
+
     /** A leg's disruption notice tapped - opens it in a dialog. */
     data class DisruptionClicked(val disruption: Disruption) : ItineraryResultsEvent
 
@@ -104,23 +128,33 @@ sealed interface ItineraryResultsEvent {
  * @property canShiftEarlier `false` for "maintenant" (no instant to move back from) or when 15 min
  * earlier would leave the date picker's window.
  * @property canShiftLater `false` only past the date picker's forward cap.
+ * @property preference the time searched (the time chip's picker opens on it).
+ * @property feedEnd last day of the installed timetable (bounds the picker), null until known.
  */
 data class ItineraryTimeShiftUiState(
     val timeLabel: String,
     val canShiftEarlier: Boolean,
     val canShiftLater: Boolean,
+    val preference: ItineraryTimePreference = ItineraryTimePreference.Now,
+    val feedEnd: LocalDate? = null,
 )
+
+/** "Départ → Arrivée" as searched - changes when the endpoints are swapped in place. */
+data class ItineraryEndpointsUiState(val fromLabel: String, val toLabel: String)
 
 /** One-shot effects of [ItineraryViewModel] for the screen's host (the nav graph). */
 sealed interface ItineraryResultsEffect {
     /**
-     * The searched time was shifted in place. Carried in the nav contract's own encoding
-     * ([ItineraryTimeMode] + ISO-8601 `LocalDateTime` string, as in
+     * The searched time was changed in place (shifted, or picked from the time chip). Carried in the
+     * nav contract's own encoding ([ItineraryTimeMode] + ISO-8601 `LocalDateTime` string, as in
      * [com.bustramnantes.app.presentation.common.navigation.Screen.ItineraryResults]'s
      * `timeMode`/`departureAt` args) so the graph can hand it to the Search form underneath without
-     * touching domain types. Never [ItineraryTimeMode.NOW]: a shift always pins an instant.
+     * touching domain types. [departureAt] is "" for [ItineraryTimeMode.NOW].
      */
     data class SearchTimeShifted(val timeMode: ItineraryTimeMode, val departureAt: String) : ItineraryResultsEffect
+
+    /** Départ and Arrivée were swapped in place: the Search form underneath should swap too. */
+    data object SearchEndpointsSwapped : ItineraryResultsEffect
 }
 
 /**
@@ -137,4 +171,18 @@ internal fun formatTimePreference(preference: ItineraryTimePreference, today: Lo
         " le ${at.dayOfMonth.toString().padStart(2, '0')}/${at.monthNumber.toString().padStart(2, '0')}"
     }
     return "$verb à $time$day"
+}
+
+/** The time chip's picker value for a [ItineraryTimePreference] (mode + the time to show, null for "maintenant"). */
+internal fun ItineraryTimePreference.toPickerValue(): Pair<DepartureTimeMode, LocalDateTime?> = when (this) {
+    ItineraryTimePreference.Now -> DepartureTimeMode.NOW to null
+    is ItineraryTimePreference.DepartAt -> DepartureTimeMode.DEPART_AT to dateTime
+    is ItineraryTimePreference.ArriveBy -> DepartureTimeMode.ARRIVE_BY to dateTime
+}
+
+/** The picker's answer as an [ItineraryTimePreference]; a scheduled mode without a time falls back to "maintenant". */
+internal fun timePreferenceOf(mode: DepartureTimeMode, at: LocalDateTime?): ItineraryTimePreference = when {
+    mode == DepartureTimeMode.NOW || at == null -> ItineraryTimePreference.Now
+    mode == DepartureTimeMode.DEPART_AT -> ItineraryTimePreference.DepartAt(at)
+    else -> ItineraryTimePreference.ArriveBy(at)
 }

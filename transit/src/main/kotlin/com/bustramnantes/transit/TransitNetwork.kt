@@ -125,6 +125,17 @@ class TransitNetwork(
      * without them (format < 3, fixtures) - rides are then drawn stop to stop.
      */
     val rideShapes: RideShapes? = null,
+    /**
+     * Per quay, GTFS `wheelchair_boarding`: [WHEELCHAIR_UNKNOWN], [WHEELCHAIR_YES] or [WHEELCHAIR_NO]
+     * (a platform's "0" already resolved to its StopPlace's value, as GTFS says). Null for a network
+     * packed before format v5 - [isQuayAccessible] then falls back to [StopPlace.wheelchair].
+     */
+    val quayWheelchair: ByteArray? = null,
+    /**
+     * Per unique trip, GTFS `wheelchair_accessible` (same values; trips merged into one unique trip
+     * keep the least accessible of them). Null before format v5.
+     */
+    val tripWheelchair: ByteArray? = null,
 ) {
     val validUntil: LocalDate get() = validFrom.plusDays(dayCount.toLong() - 1)
 
@@ -212,6 +223,16 @@ class TransitNetwork(
      */
     fun isExternalQuay(quay: Int): Boolean = quayNumber[quay] >= EXTERNAL_NUMBER_BASE
 
+    /**
+     * A wheelchair can board / alight at [quay]: only a quay the feed **says** is accessible ("1");
+     * unknown counts as no. Before format v5, the StopPlace's own flag.
+     */
+    fun isQuayAccessible(quay: Int): Boolean =
+        quayWheelchair?.let { it[quay] == WHEELCHAIR_YES } ?: stopPlaces[quayStopPlace[quay]].wheelchair
+
+    /** [trip]'s vehicle takes a wheelchair (said so by the feed); every trip before format v5 (no data). */
+    fun isTripAccessible(trip: Int): Boolean = tripWheelchair?.let { it[trip] == WHEELCHAIR_YES } ?: true
+
     /** Routes that only serve [isExternalQuay] quays (the bacs): not Naolib lines. */
     val externalRoutes: Set<Int> by lazy {
         val naolib = HashSet<Int>()
@@ -226,6 +247,11 @@ class TransitNetwork(
     companion object {
         /** Quay/StopPlace numbers from here on belong to appended (non-Naolib) feeds. */
         const val EXTERNAL_NUMBER_BASE = 9_000_000
+
+        /** GTFS `wheelchair_boarding` / `wheelchair_accessible` values ([quayWheelchair], [tripWheelchair]). */
+        const val WHEELCHAIR_UNKNOWN: Byte = 0
+        const val WHEELCHAIR_YES: Byte = 1
+        const val WHEELCHAIR_NO: Byte = 2
         const val ROUTE_ID_PREFIX = "FR_NAOLIB:Line:"
         const val STOP_PLACE_ID_PREFIX = "FR_NAOLIB:StopPlace:"
         const val QUAY_ID_PREFIX = "FR_NAOLIB:Quay:"
@@ -261,6 +287,7 @@ fun TransitNetwork.withFootpaths(footpaths: Footpaths?): TransitNetwork = Transi
     quayNumber, quayStopPlace, quayLat, quayLon, patterns,
     tripPattern, tripStart, tripProfile, tripServiceSet, tripHeadsign, headsigns,
     profileArrivals, profileDepartures, serviceSets, vjNumbers, vjTrips, shapes, footpaths, rideShapes,
+    quayWheelchair, tripWheelchair,
 )
 
 /** This network with [rideShapes] (null = rides drawn stop to stop). */
@@ -269,4 +296,5 @@ fun TransitNetwork.withRideShapes(rideShapes: RideShapes?): TransitNetwork = Tra
     quayNumber, quayStopPlace, quayLat, quayLon, patterns,
     tripPattern, tripStart, tripProfile, tripServiceSet, tripHeadsign, headsigns,
     profileArrivals, profileDepartures, serviceSets, vjNumbers, vjTrips, shapes, footpaths, rideShapes,
+    quayWheelchair, tripWheelchair,
 )

@@ -369,6 +369,12 @@ private fun TransitSectionCard(
                             color = MaterialTheme.colorScheme.error,
                         )
                     }
+                    // The next runs doing this same ride, in case this one is missed.
+                    RideDeparturesText(
+                        departures = rideDepartures(section),
+                        withOwn = false,
+                        modifier = Modifier.padding(top = 2.dp),
+                    )
                 }
             }
             if (disruptions.isNotEmpty()) {

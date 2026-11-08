@@ -128,4 +128,17 @@ class GtfsConverterTest {
         assertEquals(-1.5601, shape[1], 1e-9)
         assertEquals(-1.5401, shape[5], 1e-9)
     }
+
+    @Test
+    fun `wheelchair flags per quay and per trip survive the round trip`() {
+        fun quay(n: Int) = net.quayIndex("FR_NAOLIB:Quay:$n")!!
+        assertTrue(net.isQuayAccessible(quay(11)))
+        assertTrue("a platform's 0 inherits its StopPlace's 1", net.isQuayAccessible(quay(12)))
+        assertFalse("unknown counts as no", net.isQuayAccessible(quay(21)))
+        assertFalse("the quay's own 2 wins over its StopPlace's 1", net.isQuayAccessible(quay(32)))
+        assertTrue(net.isTripAccessible(net.tripsForVehicleJourney(100).single()))
+        assertFalse(net.isTripAccessible(net.tripsForVehicleJourney(101).single()))
+        assertEquals(net.quayCount, net.quayWheelchair!!.size)
+        assertEquals(net.tripCount, net.tripWheelchair!!.size)
+    }
 }

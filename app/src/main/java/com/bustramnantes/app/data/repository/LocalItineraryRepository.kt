@@ -4,18 +4,22 @@ import com.bustramnantes.app.data.network.NetworkIndex
 import com.bustramnantes.app.data.network.TransitNetworkRepository
 import com.bustramnantes.app.domain.model.ConcernedStop
 import com.bustramnantes.app.domain.model.DataResult
+import com.bustramnantes.app.domain.model.FollowingDeparture
+import com.bustramnantes.app.domain.model.ItineraryFilters
 import com.bustramnantes.app.domain.model.ItineraryTimePreference
 import com.bustramnantes.app.domain.model.Journey
 import com.bustramnantes.app.domain.model.JourneySection
 import com.bustramnantes.app.domain.model.PathLink
 import com.bustramnantes.app.domain.model.TimeSourceType
 import com.bustramnantes.app.domain.repository.ItineraryRepository
+import com.bustramnantes.transit.followingRides
 import com.bustramnantes.transit.haversineMeters
 import com.bustramnantes.transit.ridePath
 import com.bustramnantes.transit.serviceDayStart
 import com.bustramnantes.transit.raptor.AccessPoint
 import com.bustramnantes.transit.raptor.RaptorJourney
 import com.bustramnantes.transit.raptor.RaptorLeg
+import com.bustramnantes.transit.raptor.RideOptions
 import com.bustramnantes.transit.raptor.TripInstance
 import com.bustramnantes.transit.realtime.BoardComposer
 import java.time.LocalDate
@@ -46,6 +50,12 @@ import kotlinx.datetime.toJavaLocalDateTime
  *   line not running then).
  * - **Walk-only** option when the two points are within [WALK_ONLY_MAX_SECONDS] on foot.
  * - Up to [MAX_JOURNEYS] options over the next two hours (range RAPTOR); "Arriver à" searches back.
+ * - **Filters** ([ItineraryFilters]): the excluded modes' and lines' routes are never boarded;
+ *   `accessibleOnly` boards/alights at accessible quays on accessible vehicles only; `lessWalking`
+ *   shrinks the access radius ([LESS_WALKING_ACCESS_RADIUS_M]), the walking transfers
+ *   ([LESS_WALKING_TRANSFER_M]) and the walk-only option ([LESS_WALKING_ONLY_MAX_SECONDS]).
+ * - Each ride carries its [FOLLOWING_DEPARTURES] next runs doing the same ride
+ *   ([JourneySection.Transit.followingDepartures]).
  */
 @Singleton
 class LocalItineraryRepository @Inject constructor(
@@ -63,10 +73,11 @@ class LocalItineraryRepository @Inject constructor(
         fromStopId: String?,
         toStopId: String?,
         excludedTripIds: Set<String>,
+        filters: ItineraryFilters,
     ): DataResult<List<Journey>> = withContext(Dispatchers.Default) {
         runCatching {
             val index = networkRepository.index()
-            planJourneys(index, fromLat, fromLon, toLat, toLon, timePreference, fromStopId, toStopId, excludedTripIds)
+            planJourneys(index, fromLat, fromLon, toLat, toLon, timePreference, fromStopId, toStopId, excludedTripIds, filters)
         }.toDataResult()
     }
 
@@ -76,6 +87,14 @@ class LocalItineraryRepository @Inject constructor(
         const val ACCESS_RADIUS_WIDE_M = 3000.0
         const val STOP_ACCESS_RADIUS_M = 500.0
         const val WALK_ONLY_MAX_SECONDS = 30 * 60
+        /** "Limiter la marche": access/egress radius (crow-fly), then the wider retry. */
+        const val LESS_WALKING_ACCESS_RADIUS_M = 600.0
+        const val LESS_WALKING_ACCESS_RADIUS_WIDE_M = 1000.0
+        /** "Limiter la marche": longest walk between two rides (also from a picked stop's quays). */
+        const val LESS_WALKING_TRANSFER_M = 300
+        const val LESS_WALKING_ONLY_MAX_SECONDS = 15 * 60
+        /** Next runs listed per ride ("puis à 10:42, 10:51, 11:00"). */
+        const val FOLLOWING_DEPARTURES = 3
     }
 }
 
@@ -93,42 +112,58 @@ internal fun planJourneys(
     fromStopId: String? = null,
     toStopId: String? = null,
     excludedTripIds: Set<String> = emptySet(),
+    filters: ItineraryFilters = ItineraryFilters(),
     now: Instant = Clock.System.now(),
 ): List<Journey> {
     val network = index.network
     val zone = ZoneId.of(network.timezone)
     val router = index.router
     val excluded = excludedTripIds.mapNotNull(::parseTripInstance).toSet()
+    // Route i is index.lines[i] (bacs already carry their own mode there).
+    val excludedRoutes = if (!filters.isActive) emptySet() else {
+        index.lines.indices.filterTo(HashSet()) { !filters.allows(index.lines[it].id, index.lines[it].mode) }
+    }
+
+    val options = RideOptions(
+        accessibleOnly = filters.accessibleOnly,
+        maxTransferMeters = if (filters.lessWalking) LocalItineraryRepository.LESS_WALKING_TRANSFER_M else Int.MAX_VALUE,
+    )
 
     fun search(radius: Double): List<RaptorJourney> {
-        val access = accessPoints(index, fromLat, fromLon, fromStopId, radius)
-        val egress = accessPoints(index, toLat, toLon, toStopId, radius)
+        val access = accessPoints(index, fromLat, fromLon, fromStopId, radius, options.maxTransferMeters)
+        val egress = accessPoints(index, toLat, toLon, toStopId, radius, options.maxTransferMeters)
         return when (timePreference) {
             ItineraryTimePreference.Now ->
-                router.departAfter(access, egress, now.epochSeconds, LocalItineraryRepository.MAX_JOURNEYS, excluded = excluded)
+                router.departAfter(access, egress, now.epochSeconds, LocalItineraryRepository.MAX_JOURNEYS, excluded = excluded, excludedRoutes = excludedRoutes, options = options)
             is ItineraryTimePreference.DepartAt ->
-                router.departAfter(access, egress, timePreference.dateTime.toJavaLocalDateTime().atZone(zone).toEpochSecond(), LocalItineraryRepository.MAX_JOURNEYS, excluded = excluded)
+                router.departAfter(access, egress, timePreference.dateTime.toJavaLocalDateTime().atZone(zone).toEpochSecond(), LocalItineraryRepository.MAX_JOURNEYS, excluded = excluded, excludedRoutes = excludedRoutes, options = options)
             is ItineraryTimePreference.ArriveBy ->
-                router.arriveBy(access, egress, timePreference.dateTime.toJavaLocalDateTime().atZone(zone).toEpochSecond(), LocalItineraryRepository.MAX_JOURNEYS, excluded = excluded)
+                router.arriveBy(access, egress, timePreference.dateTime.toJavaLocalDateTime().atZone(zone).toEpochSecond(), LocalItineraryRepository.MAX_JOURNEYS, excluded = excluded, excludedRoutes = excludedRoutes, options = options)
         }
     }
-    val raptor = search(LocalItineraryRepository.ACCESS_RADIUS_M)
-        .ifEmpty { search(LocalItineraryRepository.ACCESS_RADIUS_WIDE_M) }
-    val journeys = raptor.map { toJourney(index, it, fromLat, fromLon, toLat, toLon) }.toMutableList()
+    val raptor = if (filters.lessWalking) {
+        search(LocalItineraryRepository.LESS_WALKING_ACCESS_RADIUS_M)
+            .ifEmpty { search(LocalItineraryRepository.LESS_WALKING_ACCESS_RADIUS_WIDE_M) }
+    } else {
+        search(LocalItineraryRepository.ACCESS_RADIUS_M)
+            .ifEmpty { search(LocalItineraryRepository.ACCESS_RADIUS_WIDE_M) }
+    }
+    val journeys = raptor.map { toJourney(index, it, fromLat, fromLon, toLat, toLon, excluded, filters.accessibleOnly) }.toMutableList()
 
     // Walk-only option for short distances (the official planner offered one too): along the streets
     // when both points are on the walking graph, else crow-fly.
-    val maxWalkMeters = LocalItineraryRepository.WALK_ONLY_MAX_SECONDS * router.walk.speedMetersPerSecond
+    val walkOnlyMax = if (filters.lessWalking) LocalItineraryRepository.LESS_WALKING_ONLY_MAX_SECONDS else LocalItineraryRepository.WALK_ONLY_MAX_SECONDS
+    val maxWalkMeters = walkOnlyMax * router.walk.speedMetersPerSecond
     val crow = haversineMeters(fromLat, fromLon, toLat, toLon)
     val street = if (crow <= maxWalkMeters) index.streetWalk(fromLat, fromLon, toLat, toLon, maxWalkMeters) else null
     val onGraph = index.walkGraph?.let { g -> g.snap(fromLat, fromLon) != null && g.snap(toLat, toLon) != null } == true
     val walkSeconds = when {
         street != null -> router.walk.walkedSeconds(street.meters)
-        onGraph -> Int.MAX_VALUE // both on the streets, but more than 30 min apart on foot
+        onGraph -> Int.MAX_VALUE // both on the streets, but further apart on foot than the walk-only limit
         else -> router.walk.seconds(crow)
     }
     val sameStop = fromStopId != null && fromStopId == toStopId
-    if (walkSeconds <= LocalItineraryRepository.WALK_ONLY_MAX_SECONDS && !sameStop) {
+    if (walkSeconds <= walkOnlyMax && !sameStop) {
         val anchor = when (timePreference) {
             ItineraryTimePreference.Now -> now
             is ItineraryTimePreference.DepartAt -> Instant.fromEpochSeconds(timePreference.dateTime.toJavaLocalDateTime().atZone(zone).toEpochSecond())
@@ -144,7 +179,7 @@ internal fun planJourneys(
     return journeys
 }
 
-private fun accessPoints(index: NetworkIndex, lat: Double, lon: Double, stopId: String?, radius: Double): List<AccessPoint> {
+private fun accessPoints(index: NetworkIndex, lat: Double, lon: Double, stopId: String?, radius: Double, maxStopWalkMeters: Int): List<AccessPoint> {
     val router = index.router
     if (stopId != null) {
         val own = index.quays(stopId)
@@ -154,7 +189,7 @@ private fun accessPoints(index: NetworkIndex, lat: Double, lon: Double, stopId: 
             val footpaths = router.footpaths
             for (q in own) for (i in footpaths.of(q)) {
                 val to = footpaths.to[i]
-                if (to in own) continue
+                if (to in own || footpaths.meters[i] > maxStopWalkMeters) continue
                 if (footpaths.meters[i] < (best[to] ?: Int.MAX_VALUE)) best[to] = footpaths.meters[i]
             }
             return own.map { AccessPoint(it, 0, 0) } +
@@ -194,7 +229,16 @@ private fun parseTripInstance(key: String): TripInstance? {
     return TripInstance(trip, day)
 }
 
-private fun toJourney(index: NetworkIndex, j: RaptorJourney, fromLat: Double, fromLon: Double, toLat: Double, toLon: Double): Journey {
+private fun toJourney(
+    index: NetworkIndex,
+    j: RaptorJourney,
+    fromLat: Double,
+    fromLon: Double,
+    toLat: Double,
+    toLon: Double,
+    excluded: Set<TripInstance>,
+    accessibleOnly: Boolean,
+): Journey {
     val network = index.network
     val sections = ArrayList<JourneySection>()
     for (leg in j.legs) {
@@ -215,7 +259,7 @@ private fun toJourney(index: NetworkIndex, j: RaptorJourney, fromLat: Double, fr
                 walkPath(index, network.quayLat[leg.fromQuay], network.quayLon[leg.fromQuay], network.quayLat[leg.toQuay], network.quayLon[leg.toQuay], leg.meters),
                 (leg.toEpochSecond - leg.fromEpochSecond).toInt(), leg.meters,
             )
-            is RaptorLeg.Ride -> sections += ride(index, leg)
+            is RaptorLeg.Ride -> sections += ride(index, leg, excluded, accessibleOnly)
         }
     }
     val departure = Instant.fromEpochSeconds(j.departureEpochSecond)
@@ -229,7 +273,7 @@ private fun toJourney(index: NetworkIndex, j: RaptorJourney, fromLat: Double, fr
     )
 }
 
-private fun ride(index: NetworkIndex, leg: RaptorLeg.Ride): JourneySection.Transit {
+private fun ride(index: NetworkIndex, leg: RaptorLeg.Ride, excluded: Set<TripInstance>, accessibleOnly: Boolean): JourneySection.Transit {
     val network = index.network
     val trip = leg.trip.trip
     val pattern = network.patterns[leg.pattern]
@@ -263,7 +307,29 @@ private fun ride(index: NetworkIndex, leg: RaptorLeg.Ride): JourneySection.Trans
         boardingStopId = stops.first().stopId,
         scheduledDepartureTime = Instant.fromEpochSeconds(leg.fromEpochSecond),
         tripId = BoardComposer.tripKey(trip, leg.trip.serviceDay),
+        followingDepartures = followingDepartures(index, leg, excluded, accessibleOnly),
     )
+}
+
+/**
+ * The next [LocalItineraryRepository.FOLLOWING_DEPARTURES] runs of the ride's line from its boarding
+ * quay that also reach its alighting quay, after the ride's own bus (excluded runs - suspected
+ * phantoms - left out; only accessible vehicles when [accessibleOnly]). Timetable times; the real-time
+ * check overlays the board's.
+ */
+private fun followingDepartures(index: NetworkIndex, leg: RaptorLeg.Ride, excluded: Set<TripInstance>, accessibleOnly: Boolean): List<FollowingDeparture> {
+    val network = index.network
+    val pattern = network.patterns[leg.pattern]
+    val skip = excluded.mapTo(HashSet()) { it.trip to it.serviceDay } + (leg.trip.trip to leg.trip.serviceDay)
+    return network.followingRides(
+        route = pattern.route,
+        fromQuay = pattern.quays[leg.boardPosition],
+        toQuay = pattern.quays[leg.alightPosition],
+        afterEpochSecond = leg.fromEpochSecond,
+        count = LocalItineraryRepository.FOLLOWING_DEPARTURES,
+        excluded = skip,
+        accessibleOnly = accessibleOnly,
+    ).map { FollowingDeparture(Instant.fromEpochSeconds(it.departureEpochSecond), BoardComposer.tripKey(it.trip, it.serviceDay)) }
 }
 
 /**

@@ -1,6 +1,7 @@
 package com.bustramnantes.app.domain.usecase
 
 import com.bustramnantes.app.domain.model.DataResult
+import com.bustramnantes.app.domain.model.ItineraryFilters
 import com.bustramnantes.app.domain.model.ItineraryTimePreference
 import com.bustramnantes.app.domain.model.Journey
 import com.bustramnantes.app.domain.model.JourneySection
@@ -48,6 +49,9 @@ private const val MAX_PHANTOM_RETRIES = 2
  * [ItineraryPlan.realtimeCheckPending] set) and then the checked plan - the check may wait up to
  * [PHANTOM_CHECK_MAX_WAIT_MS] per round for the shared SIRI slot, and the screen shouldn't. When no leg
  * needs checking there is a single, final emission.
+ *
+ * [ItineraryFilters] (the results screen's modes/lines) go into **every** search, the phantom re-runs
+ * included, so a re-run never brings back a line the rider excluded.
  */
 class PlanItineraryUseCase @Inject constructor(
     private val itineraryRepository: ItineraryRepository,
@@ -64,9 +68,10 @@ class PlanItineraryUseCase @Inject constructor(
         timePreference: ItineraryTimePreference = ItineraryTimePreference.Now,
         fromStopId: String? = null,
         toStopId: String? = null,
+        filters: ItineraryFilters = ItineraryFilters(),
         now: Instant = Clock.System.now(),
     ): DataResult<ItineraryPlan> =
-        stream(fromLabel, fromLat, fromLon, toLabel, toLat, toLon, timePreference, fromStopId, toStopId, now).last()
+        stream(fromLabel, fromLat, fromLon, toLabel, toLat, toLon, timePreference, fromStopId, toStopId, filters, now).last()
 
     /** Timetable journeys first, then the real-time-checked plan (see the class doc). */
     fun stream(
@@ -79,6 +84,7 @@ class PlanItineraryUseCase @Inject constructor(
         timePreference: ItineraryTimePreference = ItineraryTimePreference.Now,
         fromStopId: String? = null,
         toStopId: String? = null,
+        filters: ItineraryFilters = ItineraryFilters(),
         now: Instant = Clock.System.now(),
     ): Flow<DataResult<ItineraryPlan>> = flow {
         suspend fun searchRaw(excluded: Set<String>): DataResult<List<Journey>> =
@@ -94,6 +100,7 @@ class PlanItineraryUseCase @Inject constructor(
                     fromStopId = fromStopId,
                     toStopId = toStopId,
                     excludedTripIds = excluded,
+                    filters = filters,
                 )
             ) {
                 is DataResult.Success -> DataResult.Success(

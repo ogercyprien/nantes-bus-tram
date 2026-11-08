@@ -4,7 +4,9 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.bustramnantes.app.domain.model.DataResult
+import com.bustramnantes.app.domain.model.ItineraryFilters
 import com.bustramnantes.app.domain.model.ItineraryTimePreference
+import com.bustramnantes.app.domain.model.TransportMode
 import com.bustramnantes.app.domain.model.Journey
 import com.bustramnantes.app.domain.model.JourneySection
 import com.bustramnantes.app.domain.model.Disruption
@@ -42,6 +44,33 @@ import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 import javax.inject.Inject
 
+/** [SavedStateHandle] keys of the filters (names of excluded [TransportMode]s, excluded line ids). */
+private const val KEY_EXCLUDED_MODES = "itineraryExcludedModes"
+private const val KEY_EXCLUDED_LINES = "itineraryExcludedLines"
+private const val KEY_SORT = "itinerarySort"
+
+/**
+ * One endpoint of the search, as the `itinerary_results` route args carry it (`<prefix>Label`,
+ * `<prefix>Lat`/`Lon` as strings, optional `<prefix>StopId`).
+ */
+private data class Endpoint(val label: String, val lat: Double, val lon: Double, val stopId: String?) {
+    fun write(handle: SavedStateHandle, prefix: String) {
+        handle["${prefix}Label"] = label
+        handle["${prefix}Lat"] = lat.toString()
+        handle["${prefix}Lon"] = lon.toString()
+        handle["${prefix}StopId"] = stopId
+    }
+
+    companion object {
+        fun read(handle: SavedStateHandle, prefix: String) = Endpoint(
+            label = handle.get<String>("${prefix}Label").orEmpty(),
+            lat = handle.get<String>("${prefix}Lat")?.toDoubleOrNull() ?: 0.0,
+            lon = handle.get<String>("${prefix}Lon")?.toDoubleOrNull() ?: 0.0,
+            stopId = handle.get<String>("${prefix}StopId"),
+        )
+    }
+}
+
 /** Cap of 12 journey options, enforced defensively here too. */
 private const val MAX_JOURNEYS = 12
 
@@ -67,6 +96,11 @@ private val PARIS: TimeZone = TimeZone.of("Europe/Paris")
  * (`timeMode`/`departureAt`), so a recreated ViewModel (process death) resumes the shifted search
  * rather than the original one, and is announced on [effects] so the nav graph can hand the new
  * time back to the Search form underneath (see [ItineraryResultsEffect.SearchTimeShifted]).
+ *
+ * The "Modes" / "Lignes" filters ([ItineraryFilters], [filterState]) re-plan in place too, and go
+ * into every later search of this screen (shifts, foreground refresh, the real-time recheck's
+ * re-runs); they are kept in the same [SavedStateHandle] (process death) but never handed back to
+ * the Search form - a new search starts unfiltered (see [ItineraryFilters] for why).
  */
 @HiltViewModel
 class ItineraryViewModel @Inject constructor(
@@ -81,17 +115,18 @@ class ItineraryViewModel @Inject constructor(
     /** Last day of the installed timetable (bounds the time-shift buttons like the date picker). */
     private var feedEnd: LocalDate? = null
 
-    val fromLabel: String = savedStateHandle.get<String>("fromLabel").orEmpty()
-    val toLabel: String = savedStateHandle.get<String>("toLabel").orEmpty()
+    /**
+     * The two endpoints, from the route args - swapped in place by [swapEndpoints] (written back under
+     * the same keys, so a recreated ViewModel resumes the swapped search). A stop id is present only
+     * when that endpoint is a stop rather than a free address.
+     */
+    private var from = Endpoint.read(savedStateHandle, "from")
+    private var to = Endpoint.read(savedStateHandle, "to")
 
-    /** Present only when the corresponding endpoint is a stop rather than a free address. */
-    val fromStopId: String? = savedStateHandle.get<String>("fromStopId")
-    val toStopId: String? = savedStateHandle.get<String>("toStopId")
+    private val _endpoints = MutableStateFlow(ItineraryEndpointsUiState(from.label, to.label))
 
-    private val fromLat: Double = savedStateHandle.get<String>("fromLat")?.toDoubleOrNull() ?: 0.0
-    private val fromLon: Double = savedStateHandle.get<String>("fromLon")?.toDoubleOrNull() ?: 0.0
-    private val toLat: Double = savedStateHandle.get<String>("toLat")?.toDoubleOrNull() ?: 0.0
-    private val toLon: Double = savedStateHandle.get<String>("toLon")?.toDoubleOrNull() ?: 0.0
+    /** "Départ → Arrivée" labels for the top bar and the journey detail. */
+    val endpoints: StateFlow<ItineraryEndpointsUiState> = _endpoints.asStateFlow()
 
     /**
      * When to travel, rebuilt from the route's `timeMode` + `departureAt` args (see
@@ -114,6 +149,12 @@ class ItineraryViewModel @Inject constructor(
 
     private val _timeShiftState = MutableStateFlow(timeShiftStateFor(timePreference))
 
+    /** How the list is ordered - display only; kept like the filters (this screen, process death). */
+    private val sort = MutableStateFlow(
+        savedStateHandle.get<String>(KEY_SORT)?.let { name -> ItinerarySort.entries.firstOrNull { it.name == name } }
+            ?: ItinerarySort.DEPARTURE,
+    )
+
     /** The "Arriver plus tôt / plus tard" bar - independent of [uiState] so it survives reloads. */
     val timeShiftState: StateFlow<ItineraryTimeShiftUiState> = _timeShiftState.asStateFlow()
 
@@ -123,6 +164,27 @@ class ItineraryViewModel @Inject constructor(
     val effects: Flow<ItineraryResultsEffect> = _effects.receiveAsFlow()
 
     private var searchJob: Job? = null
+
+    /** What the planner must not board - see [ItineraryFilters]. Restored after process death. */
+    private val filters = MutableStateFlow(
+        ItineraryFilters(
+            excludedModes = savedStateHandle.get<ArrayList<String>>(KEY_EXCLUDED_MODES).orEmpty()
+                .mapNotNullTo(HashSet()) { name -> TransportMode.entries.firstOrNull { it.name == name } },
+            excludedLineIds = savedStateHandle.get<ArrayList<String>>(KEY_EXCLUDED_LINES).orEmpty().toSet(),
+        ),
+    )
+
+    /** Every line the results of this screen have used (all its searches) - the "Lignes" choices. */
+    private val resultLineIds = MutableStateFlow<Set<String>>(emptySet())
+
+    /** The "Modes" / "Lignes" chips and sheets - independent of [uiState] so they survive reloads. */
+    val filterState: StateFlow<ItineraryFilterUiState> = combine(
+        lineRepository.observeLines(),
+        resultLineIds,
+        filters,
+        sort,
+    ) { lines, used, current, order -> itineraryFilterUiState(lines, used, current).copy(sort = order) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ItineraryFilterUiState(filters = filters.value, sort = sort.value))
 
     private val openDisruption = MutableStateFlow<Disruption?>(null)
 
@@ -145,6 +207,7 @@ class ItineraryViewModel @Inject constructor(
     init {
         viewModelScope.launch {
             feedEnd = scheduleCoverageRepository.lastScheduledDate()
+            _timeShiftState.value = timeShiftStateFor(timePreference)
             search()
         }
         viewModelScope.launch { disruptionRepository.refreshIfStale() }
@@ -172,6 +235,14 @@ class ItineraryViewModel @Inject constructor(
             is ItineraryResultsEvent.HighlightJourney -> highlightJourney(event.index)
             ItineraryResultsEvent.ShiftEarlier -> shiftTime(-ITINERARY_TIME_SHIFT_MINUTES)
             ItineraryResultsEvent.ShiftLater -> shiftTime(ITINERARY_TIME_SHIFT_MINUTES)
+            is ItineraryResultsEvent.ApplyFilters -> applyFilters(event.filters)
+            ItineraryResultsEvent.ResetFilters -> applyFilters(ItineraryFilters())
+            is ItineraryResultsEvent.SetSort -> {
+                sort.value = event.sort
+                savedStateHandle[KEY_SORT] = event.sort.name
+            }
+            is ItineraryResultsEvent.ChangeTime -> changeTime(event.preference)
+            ItineraryResultsEvent.SwapEndpoints -> swapEndpoints()
             is ItineraryResultsEvent.DisruptionClicked -> openDisruption.value = event.disruption
             ItineraryResultsEvent.DismissDisruption -> openDisruption.value = null
         }
@@ -185,17 +256,52 @@ class ItineraryViewModel @Inject constructor(
      */
     private fun shiftTime(deltaMinutes: Int) {
         val shifted = shiftItineraryTime(timePreference, deltaMinutes, nowInParis(), PARIS, feedEnd) ?: return
-        val at = shifted.scheduledDateTime ?: return
-        val mode = when (shifted) {
+        changeTime(shifted)
+    }
+
+    /**
+     * A new time to search ("plus tôt / plus tard", or the time chip's picker): persisted under the
+     * route-arg keys, handed to the Search form ([ItineraryResultsEffect.SearchTimeShifted]), re-planned.
+     */
+    private fun changeTime(preference: ItineraryTimePreference) {
+        if (preference == timePreference) return
+        val at = preference.scheduledDateTime
+        val mode = when (preference) {
+            ItineraryTimePreference.Now -> ItineraryTimeMode.NOW
             is ItineraryTimePreference.ArriveBy -> ItineraryTimeMode.ARRIVE_BY
-            else -> ItineraryTimeMode.DEPART_AT
+            is ItineraryTimePreference.DepartAt -> ItineraryTimeMode.DEPART_AT
         }
-        timePreference = shifted
+        timePreference = preference
         // Same keys (and encodings) as the route args, so the init-time parse above reads them back.
         savedStateHandle["timeMode"] = mode.name
-        savedStateHandle["departureAt"] = at.toString()
-        _timeShiftState.value = timeShiftStateFor(shifted)
-        _effects.trySend(ItineraryResultsEffect.SearchTimeShifted(mode, at.toString()))
+        savedStateHandle["departureAt"] = at?.toString()
+        _timeShiftState.value = timeShiftStateFor(preference)
+        _effects.trySend(ItineraryResultsEffect.SearchTimeShifted(mode, at?.toString().orEmpty()))
+        search()
+    }
+
+    /**
+     * Départ <-> Arrivée, then the reverse trip planned. The Search form underneath is told too
+     * ([ItineraryResultsEffect.SearchEndpointsSwapped]) so going back shows the same trip. Filters
+     * stay (the same lines usually serve both ways).
+     */
+    private fun swapEndpoints() {
+        val oldFrom = from
+        from = to
+        to = oldFrom
+        from.write(savedStateHandle, "from")
+        to.write(savedStateHandle, "to")
+        _endpoints.value = ItineraryEndpointsUiState(from.label, to.label)
+        _effects.trySend(ItineraryResultsEffect.SearchEndpointsSwapped)
+        search()
+    }
+
+    /** New filters (from a sheet's "Voir les résultats", or a reset): kept, then the same search re-planned. */
+    private fun applyFilters(new: ItineraryFilters) {
+        if (new == filters.value) return
+        filters.value = new
+        savedStateHandle[KEY_EXCLUDED_MODES] = ArrayList(new.excludedModes.map { it.name })
+        savedStateHandle[KEY_EXCLUDED_LINES] = ArrayList(new.excludedLineIds)
         search()
     }
 
@@ -203,6 +309,8 @@ class ItineraryViewModel @Inject constructor(
         val now = nowInParis()
         return ItineraryTimeShiftUiState(
             timeLabel = formatTimePreference(preference, today = now.date),
+            preference = preference,
+            feedEnd = feedEnd,
             canShiftEarlier = shiftItineraryTime(preference, -ITINERARY_TIME_SHIFT_MINUTES, now, PARIS, feedEnd) != null,
             canShiftLater = shiftItineraryTime(preference, ITINERARY_TIME_SHIFT_MINUTES, now, PARIS, feedEnd) != null,
         )
@@ -219,15 +327,16 @@ class ItineraryViewModel @Inject constructor(
             // Timetable journeys first (instant, with the "vérification des données temps réel" banner),
             // then the real-time-checked plan replaces them in place.
             planItineraryUseCase.stream(
-                fromLabel = fromLabel,
-                fromLat = fromLat,
-                fromLon = fromLon,
-                toLabel = toLabel,
-                toLat = toLat,
-                toLon = toLon,
+                fromLabel = from.label,
+                fromLat = from.lat,
+                fromLon = from.lon,
+                toLabel = to.label,
+                toLat = to.lat,
+                toLon = to.lon,
                 timePreference = timePreference,
-                fromStopId = fromStopId,
-                toStopId = toStopId,
+                fromStopId = from.stopId,
+                toStopId = to.stopId,
+                filters = filters.value,
             ).collect { result ->
                 when (result) {
                     is DataResult.Success -> publish(result.data)
@@ -247,9 +356,10 @@ class ItineraryViewModel @Inject constructor(
     private fun CoroutineScope.publish(plan: ItineraryPlan) {
         val journeys = plan.journeys.take(MAX_JOURNEYS)
         if (journeys.isEmpty()) {
-            _uiState.value = ItineraryResultsUiState.Empty
+            _uiState.value = ItineraryResultsUiState.Empty(filtered = filters.value.isActive)
             return
         }
+        resultLineIds.update { it + lineIdsOf(journeys) }
         val previous = _uiState.value as? ItineraryResultsUiState.Success
         val selectedKey = previous?.selectedJourneyIndex?.let { previous.journeys.getOrNull(it) }?.rideKey()
         val selected = selectedKey?.let { key -> journeys.indexOfFirst { it.rideKey() == key }.takeIf { it >= 0 } }

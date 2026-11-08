@@ -1,6 +1,7 @@
 package com.bustramnantes.app.domain.usecase
 
 import com.bustramnantes.app.domain.model.Departure
+import com.bustramnantes.app.domain.model.FollowingDeparture
 import com.bustramnantes.app.domain.model.Journey
 import com.bustramnantes.app.domain.model.JourneySection
 import com.bustramnantes.app.domain.model.TimeSourceType
@@ -70,7 +71,8 @@ fun matchLegOnBoard(leg: JourneySection.Transit, board: List<Departure>): Depart
  * For every transit leg departing within [PHANTOM_CHECK_HORIZON] of [now] whose boarding stop has a
  * board in [boards] (keyed by stop id): tags it when its bus is a suspected phantom, and when the
  * bus is tracked shows the predicted time (`timeSourceType = REALTIME`; the arrival is shifted by the
- * same delay). A leg without a board is left untouched.
+ * same delay). Its [JourneySection.Transit.followingDepartures] get the same treatment from that
+ * board ([overlayFollowingDepartures]). A leg without a board is left untouched.
  */
 fun tagPhantomLegs(journeys: List<Journey>, boards: Map<String, List<Departure>>, now: Instant): List<Journey> =
     journeys.map { journey ->
@@ -78,22 +80,44 @@ fun tagPhantomLegs(journeys: List<Journey>, boards: Map<String, List<Departure>>
             sections = journey.sections.map { section ->
                 if (section !is JourneySection.Transit || !section.isCheckable(now)) return@map section
                 val board = boards[section.boardingStopIdOrNull() ?: return@map section] ?: return@map section
-                val match = matchLegOnBoard(section, board) ?: return@map section
+                val withFollowing = section.copy(
+                    followingDepartures = overlayFollowingDepartures(section.followingDepartures, board),
+                )
+                val match = matchLegOnBoard(section, board) ?: return@map withFollowing
                 when {
-                    match.isSuspectedPhantom -> section.copy(isSuspectedPhantom = true)
+                    match.isSuspectedPhantom -> withFollowing.copy(isSuspectedPhantom = true)
                     match.isRealtime && section.timeSourceType != TimeSourceType.REALTIME -> {
                         val shift = match.nextDepartedTime - section.departureTime
-                        section.copy(
+                        withFollowing.copy(
                             departureTime = match.nextDepartedTime,
                             arrivalTime = section.arrivalTime + shift,
                             timeSourceType = TimeSourceType.REALTIME,
                         )
                     }
-                    else -> section
+                    else -> withFollowing
                 }
             },
         )
     }
+
+/**
+ * The board's word on a leg's following runs, joined **by trip id** (the planner and the boards share
+ * the `"<trip>@<day>"` key; a run without one, or that the board doesn't list - too far ahead - keeps
+ * its timetable time): a tracked run takes the predicted time ([FollowingDeparture.isRealtime]), a
+ * suspected phantom is flagged. Re-sorted, since predictions can reorder runs.
+ */
+fun overlayFollowingDepartures(following: List<FollowingDeparture>, board: List<Departure>): List<FollowingDeparture> {
+    if (following.isEmpty()) return following
+    val byTrip = board.filter { it.tripId != null }.associateBy { it.tripId }
+    return following.map { f ->
+        val d = f.tripId?.let(byTrip::get) ?: return@map f
+        when {
+            d.isSuspectedPhantom -> f.copy(isSuspectedPhantom = true)
+            d.isRealtime -> f.copy(time = d.nextDepartedTime, isRealtime = true)
+            else -> f
+        }
+    }.sortedBy { it.time }
+}
 
 private fun JourneySection.Transit.isCheckable(now: Instant): Boolean =
     departureTime >= now - 1.minutes && departureTime - now <= PHANTOM_CHECK_HORIZON

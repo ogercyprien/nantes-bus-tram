@@ -4,6 +4,8 @@ import com.bustramnantes.app.domain.model.ConcernedStop
 import com.bustramnantes.app.domain.model.DataResult
 import com.bustramnantes.app.domain.model.Departure
 import com.bustramnantes.app.domain.model.Direction
+import com.bustramnantes.app.domain.model.FollowingDeparture
+import com.bustramnantes.app.domain.model.ItineraryFilters
 import com.bustramnantes.app.domain.model.ItineraryTimePreference
 import com.bustramnantes.app.domain.model.Journey
 import com.bustramnantes.app.domain.model.JourneySection
@@ -108,18 +110,50 @@ class JourneyPhantomCheckTest {
         assertFalse(ride.isSuspectedPhantom)
     }
 
+    @Test
+    fun `the board puts its predictions and phantoms on the following runs`() {
+        val following = listOf(
+            FollowingDeparture(t("18:20:00"), "43@2026-10-05"),
+            FollowingDeparture(t("18:30:00"), "44@2026-10-05"),
+            FollowingDeparture(t("18:40:00"), "45@2026-10-05"),
+            FollowingDeparture(t("18:50:00"), null),
+        )
+        val board = listOf(
+            board("18:33:00", rt = true, tripId = "43@2026-10-05"), // late enough to pass the next one
+            board("18:30:00", rt = false, phantom = true, tripId = "44@2026-10-05"),
+            board("18:40:00", rt = false, tripId = "45@2026-10-05"),
+        )
+        val out = overlayFollowingDepartures(following, board)
+        assertEquals(
+            listOf(
+                FollowingDeparture(t("18:30:00"), "44@2026-10-05", isSuspectedPhantom = true),
+                FollowingDeparture(t("18:33:00"), "43@2026-10-05", isRealtime = true),
+                FollowingDeparture(t("18:40:00"), "45@2026-10-05"),
+                FollowingDeparture(t("18:50:00"), null),
+            ),
+            out,
+        )
+        // Through tagPhantomLegs, on a checked leg.
+        val j = journey("18:00:00", "18:40:00", leg("18:10:00", "18:40:00", tripId = "42@2026-10-05").copy(followingDepartures = following))
+        val ride = tagPhantomLegs(listOf(j), mapOf("59772" to board), now).single().sections.single() as JourneySection.Transit
+        assertEquals(out, ride.followingDepartures)
+    }
+
     // --- end to end: PlanItineraryUseCase ----------------------------------------------------------
 
     private class FakeItineraryRepository(private val responses: List<List<Journey>>) : ItineraryRepository {
         val requested = mutableListOf<Set<String>>()
+        val filtersSeen = mutableListOf<ItineraryFilters>()
         override suspend fun searchJourneys(
             fromLabel: String, fromLat: Double, fromLon: Double,
             toLabel: String, toLat: Double, toLon: Double,
             timePreference: ItineraryTimePreference,
             fromStopId: String?, toStopId: String?,
             excludedTripIds: Set<String>,
+            filters: ItineraryFilters,
         ): DataResult<List<Journey>> {
             requested += excludedTripIds
+            filtersSeen += filters
             return DataResult.Success(responses.getOrElse(requested.size - 1) { emptyList() })
         }
     }
@@ -224,5 +258,17 @@ class JourneyPhantomCheckTest {
         assertEquals(listOf(clean), result.journeys)
         assertEquals(0, result.avoidedPhantomJourneys)
         assertEquals(1, repo.requested.size)
+    }
+
+    @Test
+    fun `the filters go into every search, the phantom re-runs included`() = runTest {
+        val phantomJourney = journey("18:00:00", "18:40:00", walk(300), leg("18:10:00", "18:40:00"))
+        val replacement = journey("18:12:00", "18:47:00", walk(300), leg("18:17:00", "18:47:00", source = TimeSourceType.REALTIME))
+        val repo = FakeItineraryRepository(listOf(listOf(phantomJourney), listOf(replacement)))
+        val filters = ItineraryFilters(excludedModes = setOf(TransportMode.TRAM), excludedLineIds = setOf("C1"))
+        PlanItineraryUseCase(repo, CheckJourneyPhantomsUseCase(FakeBoards(boardWithPhantom)))(
+            "A", 0.0, 0.0, "B", 0.0, 0.0, filters = filters, now = now,
+        )
+        assertEquals(listOf(filters, filters), repo.filtersSeen)
     }
 }

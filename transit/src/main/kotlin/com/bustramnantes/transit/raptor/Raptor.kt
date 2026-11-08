@@ -27,6 +27,15 @@ data class WalkModel(
     fun walkMeters(meters: Double): Int = (meters * detourFactor).toInt()
 }
 
+/**
+ * Per-search restrictions beyond excluded trips/routes: [accessibleOnly] = wheelchair (accessible
+ * quays and vehicles only), [maxTransferMeters] = longest walking transfer between two rides.
+ */
+data class RideOptions(
+    val accessibleOnly: Boolean = false,
+    val maxTransferMeters: Int = Int.MAX_VALUE,
+)
+
 /** A quay reachable from the origin (or the destination) on foot in [walkSeconds]. */
 data class AccessPoint(val quay: Int, val walkSeconds: Int, val walkMeters: Int = 0)
 
@@ -76,6 +85,12 @@ data class RaptorJourney(val legs: List<RaptorLeg>) {
  *    every boarding needs [WalkModel.boardSlackSeconds] of margin.
  *  - Service days: a query on date D scans the trips of D−1 (after-midnight runs), D and D+1.
  *  - [excluded] trips are never boarded - how the phantom-bus avoidance bans a vehicle that won't come.
+ *  - `excludedRoutes` (route indices) are never boarded at all: the results screen's mode and line
+ *    filters. A banned route's patterns are simply not scanned, so the search really plans around
+ *    them (another line, a longer walk) rather than hiding the journeys that used them.
+ *  - [RideOptions]: `accessibleOnly` boards and alights only at quays the feed marks accessible, on
+ *    trips it marks accessible ([TransitNetwork.isQuayAccessible], [TransitNetwork.isTripAccessible]);
+ *    `maxTransferMeters` drops longer walking transfers (the "limiter la marche" preference).
  *
  * Each search returns the Pareto set over (arrival, rides): a journey with more rides is kept only if
  * it arrives strictly earlier (or, arrive-by, leaves strictly later).
@@ -111,7 +126,9 @@ class RaptorRouter(private val network: TransitNetwork, val walk: WalkModel = Wa
         maxJourneys: Int = 5,
         windowSeconds: Long = 2 * 3600,
         excluded: Set<TripInstance> = emptySet(),
-    ): List<RaptorJourney> = range(access, egress, departAfterEpochSecond, maxJourneys, windowSeconds, excluded, reverse = false)
+        excludedRoutes: Set<Int> = emptySet(),
+        options: RideOptions = RideOptions(),
+    ): List<RaptorJourney> = range(access, egress, departAfterEpochSecond, maxJourneys, windowSeconds, excluded, excludedRoutes, options, reverse = false)
 
     /** Up to [maxJourneys] options arriving at/before [arriveByEpochSecond], latest departure first. */
     fun arriveBy(
@@ -121,7 +138,9 @@ class RaptorRouter(private val network: TransitNetwork, val walk: WalkModel = Wa
         maxJourneys: Int = 5,
         windowSeconds: Long = 2 * 3600,
         excluded: Set<TripInstance> = emptySet(),
-    ): List<RaptorJourney> = range(egress, access, -arriveByEpochSecond, maxJourneys, windowSeconds, excluded, reverse = true)
+        excludedRoutes: Set<Int> = emptySet(),
+        options: RideOptions = RideOptions(),
+    ): List<RaptorJourney> = range(egress, access, -arriveByEpochSecond, maxJourneys, windowSeconds, excluded, excludedRoutes, options, reverse = true)
 
     private fun range(
         from: List<AccessPoint>,
@@ -130,13 +149,22 @@ class RaptorRouter(private val network: TransitNetwork, val walk: WalkModel = Wa
         maxJourneys: Int,
         windowSeconds: Long,
         excluded: Set<TripInstance>,
+        excludedRoutes: Set<Int>,
+        options: RideOptions,
         reverse: Boolean,
     ): List<RaptorJourney> {
         if (from.isEmpty() || to.isEmpty()) return emptyList()
+        // Per pattern: one of the excluded routes - never scanned (same indices in reverse mode).
+        val bannedPatterns = BooleanArray(network.patterns.size) { network.patterns[it].route in excludedRoutes }
+        val restrictions = Restrictions(
+            quayOk = if (options.accessibleOnly) BooleanArray(network.quayCount, network::isQuayAccessible) else null,
+            tripOk = if (options.accessibleOnly) BooleanArray(network.tripCount, network::isTripAccessible) else null,
+            maxTransferMeters = options.maxTransferMeters,
+        )
         val found = LinkedHashMap<List<Any>, RaptorJourney>()
         var t = start
         while (found.size < maxJourneys && t <= start + windowSeconds) {
-            val batch = search(from, to, t, excluded, reverse)
+            val batch = search(from, to, t, excluded, bannedPatterns, restrictions, reverse)
             if (batch.isEmpty()) break
             // In search space every journey "starts" at or after t; keep those inside the window.
             batch.filter { (if (reverse) -it.arrivalEpochSecond else it.departureEpochSecond) <= start + windowSeconds }
@@ -168,8 +196,11 @@ class RaptorRouter(private val network: TransitNetwork, val walk: WalkModel = Wa
         to: List<AccessPoint>,
         startTime: Long,
         excluded: Set<TripInstance>,
+        bannedPatterns: BooleanArray,
+        restrictions: Restrictions,
         reverse: Boolean,
     ): List<RaptorJourney> {
+        val quayOk = restrictions.quayOk
         val zone = ZoneId.of(network.timezone)
         val realStart = if (reverse) -startTime else startTime
         val date = java.time.Instant.ofEpochSecond(realStart).atZone(zone).toLocalDate()
@@ -223,7 +254,7 @@ class RaptorRouter(private val network: TransitNetwork, val walk: WalkModel = Wa
                 var i = 0
                 while (i < pairs.size) {
                     val p = pairs[i]; val pos = pairs[i + 1]
-                    if (pos < startPos[p]) { startPos[p] = pos; any = true }
+                    if (pos < startPos[p] && !bannedPatterns[day.realPattern(p)]) { startPos[p] = pos; any = true }
                     i += 2
                 }
             }
@@ -239,7 +270,7 @@ class RaptorRouter(private val network: TransitNetwork, val walk: WalkModel = Wa
                 var boardPos = -1
                 for (pos in sp until n) {
                     val q = quays[pos]
-                    if (inst >= 0) {
+                    if (inst >= 0 && (quayOk == null || quayOk[q])) {
                         val arr = day.arrival(p, inst, pos)
                         if (arr < best[q] && arr < targetBest) {
                             tau[k][q] = arr; tauRide[k][q] = arr; best[q] = arr
@@ -251,8 +282,8 @@ class RaptorRouter(private val network: TransitNetwork, val walk: WalkModel = Wa
                     }
                     val prev = tau[k - 1][q]
                     val ready = if (prev == INF) INF else prev + walk.boardSlackSeconds
-                    if (prev != INF && pos < n - 1 && (inst < 0 || ready <= day.departure(p, inst, pos))) {
-                        val next = day.earliestInstance(p, pos, ready, excludedInstances)
+                    if (prev != INF && pos < n - 1 && (quayOk == null || quayOk[q]) && (inst < 0 || ready <= day.departure(p, inst, pos))) {
+                        val next = day.earliestInstance(p, pos, ready, excludedInstances, restrictions.tripOk)
                         if (next >= 0 && (inst < 0 || day.departure(p, next, pos) < day.departure(p, inst, pos))) {
                             inst = next; boardPos = pos
                         }
@@ -269,7 +300,7 @@ class RaptorRouter(private val network: TransitNetwork, val walk: WalkModel = Wa
                 while (i < tr.size) {
                     val q2 = tr[i]; val secs = tr[i + 1]
                     val t = tauRide[k][q] + secs
-                    if (t < best[q2] && t < targetBest) {
+                    if (t < best[q2] && t < targetBest && tr[i + 2] <= restrictions.maxTransferMeters) {
                         tau[k][q2] = t; best[q2] = t
                         transferFrom[k][q2] = q; transferSecs[k][q2] = secs; transferMeters[k][q2] = tr[i + 2]
                         viaTransfer[k][q2] = true
@@ -389,6 +420,9 @@ class RaptorRouter(private val network: TransitNetwork, val walk: WalkModel = Wa
         }
     }
 
+    /** [RideOptions] resolved for one range search: per quay / per trip "usable" flags (null = all). */
+    internal class Restrictions(val quayOk: BooleanArray?, val tripOk: BooleanArray?, val maxTransferMeters: Int)
+
     companion object {
         const val MAX_RIDES = 5
         private const val INF = Int.MAX_VALUE / 2
@@ -433,25 +467,29 @@ internal class DayTimetable private constructor(
 
     /**
      * Earliest instance of pattern [p] departing position [pos] at or after [time], or -1. [excluded]
-     * holds `(pattern shl 16) or instance` keys (see [instanceOf]).
+     * holds `(pattern shl 16) or instance` keys (see [instanceOf]); [tripOk] (per network trip, null =
+     * all) bars the others too - the wheelchair restriction.
      */
-    fun earliestInstance(p: Int, pos: Int, time: Int, excluded: Set<Int>): Int {
+    fun earliestInstance(p: Int, pos: Int, time: Int, excluded: Set<Int>, tripOk: BooleanArray? = null): Int {
         val n = patternQuays[p].size
         val count = instTrip[p].size
         val d = dep[p]
-        if (fifo[p] && excluded.isEmpty()) {
+        fun usable(i: Int) = (tripOk == null || tripOk[instTrip[p][i]]) && (excluded.isEmpty() || ((p shl 16) or i) !in excluded)
+        if (fifo[p]) {
             var lo = 0; var hi = count
             while (lo < hi) {
                 val mid = (lo + hi) ushr 1
                 if (d[mid * n + pos] < time) lo = mid + 1 else hi = mid
             }
+            // FIFO: later instances leave later here too, so the first usable one from lo is the earliest.
+            while (lo < count && !usable(lo)) lo++
             return if (lo < count) lo else -1
         }
         var bestI = -1
         var bestT = Int.MAX_VALUE
         for (i in 0 until count) {
             val t = d[i * n + pos]
-            if (t >= time && t < bestT && ((p shl 16) or i) !in excluded) { bestI = i; bestT = t }
+            if (t >= time && t < bestT && usable(i)) { bestI = i; bestT = t }
         }
         return bestI
     }

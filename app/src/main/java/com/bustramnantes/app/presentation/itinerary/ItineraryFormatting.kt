@@ -58,3 +58,66 @@ fun formatTotalWalkingTime(sections: List<JourneySection>): String? {
     if (minutes <= 0L) return null
     return "Temps total de marche\u00A0: ${formatJourneyDuration((minutes * 60).toInt())}"
 }
+
+/** One time of a "10:35, puis 10:42, 10:51" line: `"HH:mm"`, and how the board knows that run. */
+data class DepartureTimeLabel(
+    val time: String,
+    val isRealtime: Boolean,
+    val isSuspectedPhantom: Boolean,
+    /** The results journey this run is (tap = open it), or null for a run with no journey of its own. */
+    val journeyIndex: Int? = null,
+)
+
+/**
+ * A ride's departures as the results card shows them for the journey's **first** ride: its boarding
+ * stop, the journey's own run ([own]) and the next runs doing the same ride ([following], see
+ * [JourneySection.Transit.followingDepartures]) - real-time where the board has them, timetable
+ * otherwise - so the rider sees at a glance what happens if they miss it.
+ */
+data class RideDepartures(
+    val stopName: String,
+    val own: DepartureTimeLabel,
+    val following: List<DepartureTimeLabel>,
+)
+
+/** [RideDepartures] of [leg] (times in [zone]). */
+fun rideDepartures(leg: JourneySection.Transit, zone: TimeZone = TimeZone.currentSystemDefault()): RideDepartures =
+    RideDepartures(
+        stopName = leg.concernedStops.firstOrNull()?.name.orEmpty(),
+        own = DepartureTimeLabel(
+            time = formatClockTime(leg.departureTime, zone),
+            isRealtime = leg.timeSourceType == com.bustramnantes.app.domain.model.TimeSourceType.REALTIME,
+            isSuspectedPhantom = leg.isSuspectedPhantom,
+        ),
+        following = leg.followingDepartures.map {
+            DepartureTimeLabel(formatClockTime(it.time, zone), it.isRealtime, it.isSuspectedPhantom)
+        },
+    )
+
+/** [rideDepartures] of the journey's first ride, or null for a walk-only journey. */
+fun firstRideDepartures(sections: List<JourneySection>, zone: TimeZone = TimeZone.currentSystemDefault()): RideDepartures? =
+    sections.firstNotNullOfOrNull { it as? JourneySection.Transit }?.let { rideDepartures(it, zone) }
+
+/**
+ * Spoken form of a departures line: "Départ à 10:35 de Commerce, puis à 10:42 en temps réel, 10:51".
+ * [withOwn] = false for the detail view, where the ride's own time is already said above.
+ */
+fun describeRideDepartures(d: RideDepartures, withOwn: Boolean = true): String {
+    fun DepartureTimeLabel.spoken() = time +
+        (if (isRealtime) " en temps réel" else "") +
+        (if (isSuspectedPhantom) ", passage probablement supprimé" else "")
+    val following = d.following.joinToString(", ") { it.spoken() }
+    return buildString {
+        if (withOwn) {
+            append("Départ à ${d.own.spoken()}")
+            if (d.stopName.isNotBlank()) append(" de ${d.stopName}")
+            if (following.isNotEmpty()) append(", puis à $following")
+        } else if (following.isNotEmpty()) {
+            append("Ensuite à $following")
+        }
+    }
+}
+
+/** Minutes shown beside a walk's icon in the mode sequence (rounded like [totalWalkingMinutes]); null under a minute. */
+fun walkMinutesLabel(section: JourneySection.Walking): String? =
+    (section.durationSeconds / 60.0).roundToLong().takeIf { it > 0 }?.toString()

@@ -86,8 +86,9 @@ timetable. Real time = SIRI + GTFS-RT only. Since 2026-11 not even the plan-app 
   with the tiles, along with its stale-name table and the empty search-alias hook.) GTFS is finer than
   the official list: Chanzy + Bretéché, Route de la Chapelle + Picabia, Lieu Unique + Duchesse Anne -
   Château are separate stops. The Plan tab puts its markers on its own lines.
-- `NetworkFormat`: magic `NAOLNETW`, **v4** (v1 = without footpaths, v2 = without ride shapes, v3 =
-  with the display-position flag and aliases per StopPlace; all still readable). Bump the version on any layout change: an unreadable download falls back to the seed.
+- `NetworkFormat`: magic `NAOLNETW`, **v5** (v1 = without footpaths, v2 = without ride shapes, v3 =
+  with the display-position flag and aliases per StopPlace, v4 = without the wheelchair flags - per
+  quay `wheelchair_boarding`, per trip `wheelchair_accessible`; all still readable). Bump the version on any layout change: an unreadable download falls back to the seed.
 - **Ride paths** (`:transit` `RideShapes`, format v3): the GTFS shapes are useless for drawing (all
   one point per stop), so every stop-to-stop **hop** has its street path from OSM, built by
   `:transit:buildSeed` (`tools/RideShapeBuilder` + `VehicleGraph`): bus graph / tram graph from the
@@ -164,7 +165,9 @@ timetable. Real time = SIRI + GTFS-RT only. Since 2026-11 not even the plan-app 
 
 ### Itineraries (`LocalItineraryRepository`, RAPTOR in `:transit`)
 - Range RAPTOR (up to 6 options over 2 h), arrive-by = the same engine on a time-reversed timetable,
-  ≤ 5 rides, service days D−1..D+1, trips can be excluded. ~5 ms/query on the real network.
+  ≤ 5 rides, service days D−1..D+1, trips and **routes** can be excluded (`excludedRoutes`: a banned
+  route's patterns are never scanned); `RideOptions`: `accessibleOnly` (board/alight only at quays,
+  ride only trips, the GTFS marks accessible) and `maxTransferMeters`. ~5 ms/query on the real network.
 - Walking (real walks inside Nantes Métropole, straight lines outside): the
   **OSM walking graph** `assets/seed/walk_graph.bin` (`:transit` `walk/WalkGraph`, built by
   `:transit:buildSeed` from the **Geofabrik Pays de la Loire extract** - never the live OSM API;
@@ -221,6 +224,44 @@ timetable. Real time = SIRI + GTFS-RT only. Since 2026-11 not even the plan-app 
   top, others faded, list scrolls to its card); opening a journey highlights it too; the highlight
   survives the real-time recheck like the open journey (`rideKey`).
 - Date picker / "plus tôt·plus tard" capped at `min(today+90 d, installed feed's last day)`.
+- **Results chips row** (scrolls sideways, pinned above every list state): the searched time (opens
+  `DepartureTimePickerDialog` in place: `ChangeTime` -> same keys as the route args, handed back to
+  the Search form like a shift; "maintenant" is sent with an empty `departureAt`), "Tri" (menu,
+  display only: `ItinerarySort` Heure de départ / Plus rapide / Moins de correspondances / Moins de
+  marche), "Modes", "Lignes", "Options". Top bar: swap button (`SwapEndpoints`: endpoints rewritten
+  under the route-arg keys, re-planned, the Search form swaps too via
+  `Screen.Search.ITINERARY_SWAPPED_RESULT_KEY`, toggled so two swaps cancel out). Under the chips,
+  **"Filtres actifs"**: one removable chip per restriction (`activeFilterChips`, pure).
+- **Mode / line filters** ("Modes" / "Lignes" / "Options" sheets of checkboxes applied by "Voir les
+  résultats", "Réinitialiser" allows everything):
+  `ItineraryFilters` (excluded `TransportMode`s + line ids) -> `planJourneys` turns them into excluded
+  route indices -> RAPTOR **plans around** them (never just hides results). Passed into every search
+  of `PlanItineraryUseCase.stream`, the phantom re-runs included. Modes offered = the network's modes
+  (enum order; unticking bus is how "tram only" is asked, even when every result is a bus; the last
+  allowed mode can't be unticked); lines offered = every line the screen's results used so far +
+  the excluded ones, grouped by mode (`itineraryFilterUiState`, pure, `ItineraryFiltersTest`). A new
+  `TransportMode` needs one `when` branch (`ModeLook` in `ItineraryFilterSheets.kt`). Kept across
+  shifts, foreground refresh, recheck and process death (`SavedStateHandle`), **not** across
+  searches (a line only means something between two places; a forgotten mode filter would silently
+  degrade later searches). An empty filtered result offers "Réinitialiser les filtres".
+  **Options**: "Accessible en fauteuil roulant" (`accessibleOnly`: GTFS quay `wheelchair_boarding`,
+  a platform's 0 inheriting its StopPlace, and trip `wheelchair_accessible`, kept in `network.bin`
+  **v5**; unknown = not accessible; a v4 network falls back to the StopPlace flag, every trip
+  allowed)
+  and "Limiter la marche" (`lessWalking`: access radius 600 m / 1 km instead of 1.5 / 3 km,
+  transfers and a picked stop's footpaths ≤ 300 m, walk-only ≤ 15 min).
+- **One card per route** (`resultGroups`, pure, `ItineraryResultGroupsTest`): journeys with the same
+  `routeKey` (as on the map) are ONE card; its representative = the earliest first ride; the
+  group's other journeys **are** its "puis …" times (underlined, tap = open that journey), completed
+  by the first ride's `followingDepartures` that aren't a journey of the group (same trip or minute),
+  ≤ 4. The map highlight outlines the card holding the journey, and scrolls to it (`groupOfJourney`).
+- **Following departures**: each ride carries `followingDepartures` (3 next runs of its line from the
+  boarding quay that also reach its alighting quay, `:transit` `followingRides`, ≤ 3 h ahead,
+  excluded/phantom runs skipped). The real-time check overlays the boarding stop's board on them by
+  trip id (`overlayFollowingDepartures`: predicted time, or phantom flag). Card: "10:35 de Commerce,
+  puis 10:42, 10:51" for the first ride, merged with the card's group (above; real-time in the
+  primary colour, phantoms struck through);
+  each leg card in the detail: "Ensuite : …". Cards also show walk minutes beside the walk icons.
 - Navibus = GTFS ferry mode (`TransportMode.FERRY`, N1/N2/N3); NA/NC/NN/NO/NS are night buses.
 
 ### Bacs de Loire (B1 Basse-Indre ↔ Indret, B2 Couëron ↔ Le Pellerin)

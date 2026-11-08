@@ -91,6 +91,13 @@ fun AppNavGraph(
                 handle.remove<String>(Screen.Search.ITINERARY_TIME_MODE_RESULT_KEY)
                 handle.remove<String>(Screen.Search.ITINERARY_DEPARTURE_AT_RESULT_KEY)
             }
+            val swapped by handle.getStateFlow<Boolean?>(Screen.Search.ITINERARY_SWAPPED_RESULT_KEY, null)
+                .collectAsStateWithLifecycle()
+            LaunchedEffect(swapped) {
+                val swap = swapped ?: return@LaunchedEffect
+                if (swap) searchViewModel.onSwapItineraryFields()
+                handle.remove<Boolean>(Screen.Search.ITINERARY_SWAPPED_RESULT_KEY)
+            }
             SearchScreen(onNavigate = navController::navigate, viewModel = searchViewModel)
         }
 
@@ -148,6 +155,13 @@ fun AppNavGraph(
                     navController.previousBackStackEntry?.savedStateHandle?.let { handle ->
                         handle[Screen.Search.ITINERARY_TIME_MODE_RESULT_KEY] = timeMode.name
                         handle[Screen.Search.ITINERARY_DEPARTURE_AT_RESULT_KEY] = departureAt
+                    }
+                },
+                // In-place swap: the form underneath swaps too (two swaps cancel out).
+                onEndpointsSwapped = {
+                    navController.previousBackStackEntry?.savedStateHandle?.let { handle ->
+                        handle[Screen.Search.ITINERARY_SWAPPED_RESULT_KEY] =
+                            handle.get<Boolean>(Screen.Search.ITINERARY_SWAPPED_RESULT_KEY) != true
                     }
                 },
             )

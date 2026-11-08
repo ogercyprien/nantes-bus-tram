@@ -34,6 +34,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.withLink
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import com.bustramnantes.app.domain.model.Journey
 import com.bustramnantes.app.domain.model.JourneySection
@@ -41,11 +51,16 @@ import com.bustramnantes.app.presentation.common.components.LineBadge
 import com.bustramnantes.app.presentation.common.components.LineBadgeSize
 
 /**
- * One row in the itinerary results list: total duration + departure/arrival
- * times, a mode-sequence row (`🚶 → C2 → 🚶`), the transfer count and, when the journey involves
- * any walking, the total walking time (see [formatTotalWalkingTime]). Tapping opens the
- * step-by-step detail view via [onClick]. [accentColor] = the journey's route colour on the results
- * map (a bar on the left); [highlighted] = that route is the one standing out on the map (outlined).
+ * One row in the itinerary results list: the mode sequence (`🚶4 → C2 → 🚶2`) beside the total
+ * duration, the departure/arrival times, the first ride's departures - its own run at its boarding
+ * stop and the following ones, "10:35 de Commerce, puis 10:42, 10:51" ([RideDeparturesText]) - then
+ * the transfer count and, when the journey involves any walking, the total walking time (see
+ * [formatTotalWalkingTime]). Tapping opens the step-by-step detail view via [onClick]. [accentColor]
+ * = the journey's route colour on the results map (a bar on the left); [highlighted] = that route is
+ * the one standing out on the map (outlined).
+ *
+ * In the results list a card stands for a whole route ([ResultGroup]): [departures] then carries the
+ * group's other journeys as its "puis …" times, and [onDepartureClick] opens the one tapped.
  */
 @Composable
 fun JourneySummaryCard(
@@ -55,6 +70,8 @@ fun JourneySummaryCard(
     legDisruptions: Map<JourneySection.Transit, List<Disruption>> = emptyMap(),
     accentColor: Color? = null,
     highlighted: Boolean = false,
+    departures: RideDepartures? = firstRideDepartures(journey.sections),
+    onDepartureClick: ((journeyIndex: Int) -> Unit)? = null,
 ) {
     val disrupted = journey.sections.filterIsInstance<JourneySection.Transit>().filter { legDisruptions[it].orEmpty().isNotEmpty() }
     Card(
@@ -76,33 +93,35 @@ fun JourneySummaryCard(
             Column(modifier = Modifier.padding(16.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(
-                        text = "${formatClockTime(journey.departureTime)} → ${formatClockTime(journey.arrivalTime)}",
-                        style = MaterialTheme.typography.titleMedium,
+                    ModeSequenceRow(
+                        sections = journey.sections,
+                        disruptedLegs = disrupted.toSet(),
+                        modifier = Modifier.weight(1f),
                     )
                     Text(
                         text = formatJourneyDuration(journey.totalDurationSeconds),
-                        style = MaterialTheme.typography.titleMedium,
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(start = 12.dp),
                     )
                 }
-                Spacer(modifier = Modifier.height(8.dp))
-                ModeSequenceRow(sections = journey.sections, disruptedLegs = disrupted.toSet())
-                Spacer(modifier = Modifier.height(8.dp))
                 Text(
-                    text = formatTransferCount(journey.transferCount),
+                    text = "${formatClockTime(journey.departureTime)} → ${formatClockTime(journey.arrivalTime)}",
+                    style = MaterialTheme.typography.titleSmall,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
+                departures?.let {
+                    RideDeparturesText(departures = it, onTimeClick = onDepartureClick, modifier = Modifier.padding(top = 4.dp))
+                }
+                Text(
+                    text = listOfNotNull(formatTransferCount(journey.transferCount), formatTotalWalkingTime(journey.sections))
+                        .joinToString(" · "),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 4.dp),
                 )
-                formatTotalWalkingTime(journey.sections)?.let { walkingText ->
-                    Text(
-                        text = walkingText,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
                 // Disruption notices on the lines/stops this journey uses while it runs (details in the
                 // journey view).
                 disrupted.firstOrNull()?.let { leg ->
@@ -127,7 +146,65 @@ fun JourneySummaryCard(
     }
 }
 
-/** `🚶 → C2 → 🚶` style mode sequence, scrollable so a long chain never clips. */
+/**
+ * "10:35 de Commerce, puis 10:42, 10:51" ([withOwn]) or "Ensuite : 10:42, 10:51" (the detail view,
+ * whose leg card already says the ride's own time). Real-time times are in the primary colour (the
+ * leg cards' real-time dot colour), timetable ones plain; a suspected phantom is struck through and
+ * greyed, as on the boards. Nothing when there is nothing to add. A following time that is a journey
+ * of the results ([DepartureTimeLabel.journeyIndex]) is underlined and opens it ([onTimeClick]).
+ */
+@Composable
+fun RideDeparturesText(
+    departures: RideDepartures,
+    modifier: Modifier = Modifier,
+    withOwn: Boolean = true,
+    onTimeClick: ((journeyIndex: Int) -> Unit)? = null,
+) {
+    if (!withOwn && departures.following.isEmpty()) return
+    val realtime = MaterialTheme.colorScheme.primary
+    val phantom = MaterialTheme.colorScheme.outline
+    fun AnnotatedString.Builder.time(label: DepartureTimeLabel, bold: Boolean) {
+        val style = when {
+            label.isSuspectedPhantom -> SpanStyle(color = phantom, textDecoration = TextDecoration.LineThrough, fontStyle = FontStyle.Italic)
+            label.isRealtime -> SpanStyle(color = realtime, fontWeight = FontWeight.SemiBold)
+            else -> SpanStyle()
+        }
+        withStyle(if (bold) style.merge(SpanStyle(fontWeight = FontWeight.Bold)) else style) { append(label.time) }
+    }
+    val text = buildAnnotatedString {
+        if (withOwn) {
+            time(departures.own, bold = true)
+            if (departures.stopName.isNotBlank()) append(" de ${departures.stopName}")
+            if (departures.following.isNotEmpty()) append(", puis ")
+        } else {
+            append("Ensuite\u00A0: ")
+        }
+        departures.following.forEachIndexed { i, label ->
+            if (i > 0) append(", ")
+            val index = label.journeyIndex
+            if (onTimeClick != null && index != null) {
+                withLink(
+                    LinkAnnotation.Clickable(
+                        tag = "journey-$index",
+                        styles = TextLinkStyles(SpanStyle(textDecoration = TextDecoration.Underline)),
+                    ) { onTimeClick(index) },
+                ) { time(label, bold = false) }
+            } else {
+                time(label, bold = false)
+            }
+        }
+    }
+    Text(
+        text = text,
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        maxLines = 2,
+        overflow = TextOverflow.Ellipsis,
+        modifier = modifier.semantics { contentDescription = describeRideDepartures(departures, withOwn) },
+    )
+}
+
+/** `🚶4 → C2 → 🚶2` style mode sequence (walks with their minutes), scrollable so a long chain never clips. */
 @Composable
 fun ModeSequenceRow(
     sections: List<JourneySection>,
@@ -142,12 +219,28 @@ fun ModeSequenceRow(
     ) {
         sections.forEachIndexed { index, section ->
             when (section) {
-                is JourneySection.Walking -> Icon(
-                    imageVector = Icons.Filled.DirectionsWalk,
-                    contentDescription = "Marche, ${section.distanceMeters} mètres",
-                    modifier = Modifier.padding(2.dp),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                is JourneySection.Walking -> Row(
+                    verticalAlignment = Alignment.Bottom,
+                    modifier = Modifier.semantics(mergeDescendants = true) {
+                        contentDescription = "Marche, ${section.distanceMeters} mètres"
+                    },
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.DirectionsWalk,
+                        contentDescription = null,
+                        modifier = Modifier.padding(start = 2.dp, top = 2.dp, bottom = 2.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    // The walk's minutes, small at the icon's foot.
+                    walkMinutesLabel(section)?.let { minutes ->
+                        Text(
+                            text = minutes,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(end = 2.dp),
+                        )
+                    }
+                }
 
                 is JourneySection.Transit -> LineBadgeWithAlert(
                     shortName = section.lineNumber,

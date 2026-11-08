@@ -122,6 +122,76 @@ fun TransitNetwork.scheduledCalls(
 }
 
 /**
+ * A later run that would do the same ride as an itinerary leg: [trip] boards the leg's quay at
+ * [departureEpochSecond] and reaches its alighting quay at [arrivalEpochSecond].
+ */
+data class FollowingRide(
+    val trip: Int,
+    val serviceDay: LocalDate,
+    val departureEpochSecond: Long,
+    val arrivalEpochSecond: Long,
+)
+
+/**
+ * The next [count] runs of [route] leaving [fromQuay] strictly after [afterEpochSecond] that then
+ * reach [toQuay] - "puis à 10:42, 10:51" under an itinerary leg. Any pattern of the route counts
+ * as long as it serves both quays in that order, so a short run that stops before the alighting
+ * stop is never offered (it wouldn't get the rider there); a branch that does is. [excluded] runs
+ * (the leg's own bus, suspected phantoms) are skipped, and so are vehicles not marked accessible when
+ * [accessibleOnly]. Looks at most [horizonSeconds] ahead, on the
+ * service days that can contain such times (the day before, for after-midnight runs).
+ */
+fun TransitNetwork.followingRides(
+    route: Int,
+    fromQuay: Int,
+    toQuay: Int,
+    afterEpochSecond: Long,
+    count: Int,
+    excluded: Set<Pair<Int, LocalDate>> = emptySet(),
+    horizonSeconds: Long = 3 * 3600,
+    accessibleOnly: Boolean = false,
+): List<FollowingRide> {
+    if (count <= 0) return emptyList()
+    val zone = ZoneId.of(timezone)
+    val until = afterEpochSecond + horizonSeconds
+    val firstDay = java.time.Instant.ofEpochSecond(afterEpochSecond).atZone(zone).toLocalDate().minusDays(1)
+    val lastDay = java.time.Instant.ofEpochSecond(until).atZone(zone).toLocalDate()
+    // (pattern, board position, alight position) of the route's patterns serving both quays in order.
+    val legs = ArrayList<Triple<Int, Int, Int>>()
+    val pairs = quayPatterns[fromQuay]
+    var i = 0
+    while (i < pairs.size) {
+        val p = pairs[i]
+        val pos = pairs[i + 1]
+        i += 2
+        val pattern = patterns[p]
+        if (pattern.route != route) continue
+        var to = -1
+        for (j in pos + 1 until pattern.quays.size) if (pattern.quays[j] == toQuay) { to = j; break }
+        if (to >= 0 && legs.none { it.first == p && it.second <= pos }) legs += Triple(p, pos, to)
+    }
+    val result = ArrayList<FollowingRide>()
+    var day = firstDay
+    while (!day.isAfter(lastDay)) {
+        val dayIndex = dayIndex(day)
+        if (dayIndex >= 0) {
+            val base = serviceDayStart(day)
+            for ((p, from, to) in legs) {
+                for (t in patternTripStart[p] until patternTripStart[p + 1]) {
+                    val dep = base + departureAt(t, from)
+                    if (dep <= afterEpochSecond || dep > until) continue
+                    if (!isTripActive(t, dayIndex) || (t to day) in excluded) continue
+                    if (accessibleOnly && !isTripAccessible(t)) continue
+                    result += FollowingRide(t, day, dep, base + arrivalAt(t, to))
+                }
+            }
+        }
+        day = day.plusDays(1)
+    }
+    return result.sortedWith(compareBy({ it.departureEpochSecond }, { it.arrivalEpochSecond })).take(count)
+}
+
+/**
  * The full timetable of one line+direction at a stop for a service [date] (the "Horaires théoriques"
  * screen), chronological, after-midnight runs last with [TimetableRow.nextDay]. Empty when the date is
  * outside the feed or nothing runs - the screen shows its "no schedule" state.
