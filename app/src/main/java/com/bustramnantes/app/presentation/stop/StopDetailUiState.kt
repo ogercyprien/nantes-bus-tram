@@ -171,6 +171,12 @@ sealed interface StopDetailEvent {
 
     /** "Horaires théoriques" tapped on a line+direction row - open its full scheduled timetable. */
     data class TimetableClicked(val group: DepartureGroup) : StopDetailEvent
+
+    /**
+     * "Où monter" tapped on a line+direction row (the Plan tab's sheet only): focus that direction and
+     * show its quay on the map ([StopDetailEffect.LocateOnMap]).
+     */
+    data class LocateDirectionClicked(val group: DepartureGroup) : StopDetailEvent
 }
 
 /** One-shot side effects, delivered via SharedFlow. */
@@ -185,6 +191,12 @@ sealed interface StopDetailEffect {
 
     /** Open the map centered on this stop (preselected + search bar prefilled), sheet lowered. */
     data class ShowOnMap(val stopId: String, val stopName: String) : StopDetailEffect
+
+    /**
+     * Show where [direction] boards on the map (the Plan tab moves the camera to its quay's bubble).
+     * Sent on every tap, even when the focus doesn't change: the map may have been moved since.
+     */
+    data class LocateOnMap(val direction: LineDirection) : StopDetailEffect
 
     /** Open the theoretical-timetable screen for a line+direction at this stop (today's date). */
     data class OpenTimetable(

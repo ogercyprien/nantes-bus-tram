@@ -11,6 +11,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.bustramnantes.app.presentation.common.map.MapBubbleLayers
 import com.bustramnantes.app.presentation.common.map.NaolibMapView
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -30,7 +31,8 @@ import kotlin.math.roundToInt
  * its cards), side by side where they share a path ([OptionLanes]). With a [highlighted] route, it is
  * drawn wider and on top and the others fade. Tapping a route's line calls [onRouteTap] with its
  * index - the line closest to the finger, so each lane of a shared stretch can be picked - tapping
- * elsewhere with null.
+ * elsewhere with null. The highlighted route also shows where to board and alight, at the exact
+ * quays ([OptionRoute.bubbles], as on the journey detail map); tapping one of its bubbles keeps it.
  *
  * Lanes are laid out off the main thread for the current zoom, rounded to half a level (the offsets
  * are in map metres, so they are redone when the zoom moves on); the lane order is computed once per
@@ -50,14 +52,22 @@ fun ItineraryOptionsMap(
     var zoomBucket by remember { mutableStateOf<Double?>(null) }
     val latestOnRouteTap by rememberUpdatedState(onRouteTap)
     val density = LocalDensity.current
+    val bubbleLayers = remember { journeyBubbleLayers() }
+    val latestHighlighted by rememberUpdatedState(highlighted)
 
     NaolibMapView(
         onStyleLoaded = { m, s ->
             ItineraryMapLayers.addTo(s, density.density)
+            bubbleLayers.addTo(s)
             m.uiSettings.isRotateGesturesEnabled = false
             m.addOnCameraIdleListener { zoomBucket = (m.cameraPosition.zoom * 2).roundToInt() / 2.0 }
             m.addOnMapClickListener { latLng ->
                 val p = m.projection.toScreenLocation(latLng)
+                // A bubble belongs to the highlighted route: a tap on it keeps that route.
+                if (latestHighlighted != null && MapBubbleLayers.keyAt(m, p, 0f) != null) {
+                    latestOnRouteTap(latestHighlighted)
+                    return@addOnMapClickListener true
+                }
                 val r = TAP_TOLERANCE_DP * density.density
                 val features = m.queryRenderedFeatures(
                     android.graphics.RectF(p.x - r, p.y - r, p.x + r, p.y + r),
@@ -121,6 +131,15 @@ fun ItineraryOptionsMap(
         s.getSourceAs<GeoJsonSource>(ItineraryMapLayers.SOURCE_ENDPOINTS)?.setGeoJson(
             if (ends == null) FeatureCollection.fromFeatures(emptyList()) else ItineraryMapLayers.endpointFeatures(ends.origin, ends.destination),
         )
+    }
+
+    // Where to board and alight: the highlighted route's only (every route's would be a pile).
+    LaunchedEffect(style, routes, highlighted) {
+        val s = style ?: return@LaunchedEffect
+        val bubbles = withContext(Dispatchers.Default) {
+            MapBubbleLayers.render(highlighted?.let(routes::getOrNull)?.bubbles.orEmpty(), density.density)
+        }
+        bubbleLayers.show(s, bubbles)
     }
 }
 

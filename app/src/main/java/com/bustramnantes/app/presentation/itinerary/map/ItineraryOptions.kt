@@ -2,6 +2,7 @@ package com.bustramnantes.app.presentation.itinerary.map
 
 import com.bustramnantes.app.domain.model.Journey
 import com.bustramnantes.app.domain.model.JourneySection
+import com.bustramnantes.app.presentation.common.map.MapBubble
 
 /**
  * Options colours on the results map (and the matching bar on each result card): distinct hues,
@@ -19,6 +20,8 @@ data class OptionRoute(
     val legs: List<JourneyMapLeg>,
     val origin: MapPoint,
     val destination: MapPoint,
+    /** Where to board and alight, at the quays ([journeyBubbles]): shown while the route is highlighted. */
+    val bubbles: List<MapBubble> = emptyList(),
 )
 
 /**
@@ -30,7 +33,7 @@ fun optionRoutes(journeys: List<Journey>): List<OptionRoute> {
     journeys.forEachIndexed { i, j -> groups.getOrPut(routeKey(j)) { ArrayList() } += i }
     return groups.values.mapNotNull { indices -> journeyMapModel(journeys[indices.first()])?.let { indices to it } }
         .mapIndexed { k, (indices, model) ->
-            OptionRoute(indices, OPTION_COLORS[k % OPTION_COLORS.size], model.legs, model.origin, model.destination)
+            OptionRoute(indices, OPTION_COLORS[k % OPTION_COLORS.size], model.legs, model.origin, model.destination, model.bubbles)
         }
 }
 

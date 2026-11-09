@@ -25,6 +25,7 @@ import androidx.compose.material.icons.filled.NorthEast
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.SouthWest
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.outlined.LocationOn
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material3.BottomSheetDefaults
@@ -131,6 +132,7 @@ fun StopDetailBottomSheet(
                 is StopDetailEffect.NavigateToSearch -> onNavigateToSearch(effect.route)
                 is StopDetailEffect.ShowOnMap -> onShowOnMap(effect.stopId, effect.stopName)
                 is StopDetailEffect.OpenTimetable -> onOpenTimetable(effect)
+                is StopDetailEffect.LocateOnMap -> Unit // Only the Plan tab's sheet offers it.
                 is StopDetailEffect.ShowMessage -> {
                     val result = snackbarHostState.showSnackbar(effect.message, actionLabel = effect.actionLabel)
                     if (result == SnackbarResult.ActionPerformed) effect.action?.let(viewModel::onEvent)
@@ -259,7 +261,8 @@ private fun StopDetailSheetContent(
         }
 
         if (uiState.showDeparturesSection) {
-            departuresSection(uiState, onEvent)
+            // On the map ("Voir sur la carte" hidden), each direction can show where it boards.
+            departuresSection(uiState, onEvent, locateOnMap = !showMapAction && uiState.stop != null)
         } else {
             item {
                 Text(
@@ -404,9 +407,11 @@ private fun StopDetailActionButton(
     }
 }
 
+/** [locateOnMap]: each block gets an "Où monter" button showing its quay on the map (Plan tab only). */
 private fun LazyListScope.departuresSection(
     uiState: StopDetailUiState,
     onEvent: (StopDetailEvent) -> Unit,
+    locateOnMap: Boolean = false,
 ) {
     item {
         Row(
@@ -446,6 +451,11 @@ private fun LazyListScope.departuresSection(
                 hasDisruption = group.lineId in uiState.disruptedLineIds,
                 onTimetableClick = if (canOpenTimetable) {
                     { onEvent(StopDetailEvent.TimetableClicked(group)) }
+                } else {
+                    null
+                },
+                onLocateClick = if (locateOnMap) {
+                    { onEvent(StopDetailEvent.LocateDirectionClicked(group)) }
                 } else {
                     null
                 },
@@ -546,6 +556,7 @@ private fun DepartureGroupRow(
     hasError: Boolean,
     onTimetableClick: (() -> Unit)?,
     hasDisruption: Boolean = false,
+    onLocateClick: (() -> Unit)? = null,
 ) {
     val background = if (isFocused) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface
     Column(
@@ -574,6 +585,14 @@ private fun DepartureGroupRow(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                }
+            }
+            if (onLocateClick != null) {
+                IconButton(
+                    onClick = onLocateClick,
+                    modifier = Modifier.semantics { contentDescription = "Où monter : voir l'arrêt sur la carte" },
+                ) {
+                    Icon(imageVector = Icons.Outlined.LocationOn, contentDescription = null)
                 }
             }
             if (onTimetableClick != null) {

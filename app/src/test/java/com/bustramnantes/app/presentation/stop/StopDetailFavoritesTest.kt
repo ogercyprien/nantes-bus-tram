@@ -92,6 +92,7 @@ class StopDetailFavoritesTest {
         override suspend fun searchStops(query: String, userLat: Double?, userLon: Double?): List<Stop> = emptyList()
         override suspend fun getStopById(id: String): Stop? = null
         override suspend fun getStopPlaceQuays(stopPlaceId: String) = emptyList<com.bustramnantes.app.domain.model.StopQuay>()
+        override suspend fun getBoardingQuays(stopId: String) = emptyList<com.bustramnantes.app.domain.model.BoardingQuay>()
         override suspend fun getNearbyStops(lat: Double, lon: Double, limit: Int): List<Stop> = emptyList()
         override suspend fun refreshStops(): DataResult<Unit> = DataResult.Success(Unit)
         override suspend fun clearStopsCache() = Unit

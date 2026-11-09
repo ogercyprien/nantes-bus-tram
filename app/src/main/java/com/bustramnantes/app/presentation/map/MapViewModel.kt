@@ -3,6 +3,7 @@ package com.bustramnantes.app.presentation.map
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.bustramnantes.app.data.network.LineMapRepository
+import com.bustramnantes.app.domain.model.BoardingQuay
 import com.bustramnantes.app.domain.model.Line
 import com.bustramnantes.app.domain.model.LineDirection
 import com.bustramnantes.app.domain.repository.FavoriteRepository
@@ -98,6 +99,13 @@ class MapViewModel @Inject constructor(
         val quays = runCatching { stopRepository.getStopPlaceQuays(marker.stopId) }.getOrDefault(emptyList())
         return StopMarkerPick.directionsAt(marker, markers, quays)
     }
+
+    /**
+     * Where each line direction boards at [stopId] (its quays at their GTFS positions, with what boards
+     * at each), for the quay bubbles of the open stop; empty if the network can't tell.
+     */
+    suspend fun boardingQuays(stopId: String): List<BoardingQuay> =
+        runCatching { stopRepository.getBoardingQuays(stopId) }.getOrDefault(emptyList())
 
     fun onEvent(event: MapEvent) {
         when (event) {

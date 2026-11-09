@@ -83,3 +83,52 @@ class JourneyMapModelTest {
         assertTrue(mid.lat > 47.0 && mid.lat < 47.01)
     }
 }
+
+/** [journeyBubbles]: where to board and alight, at the exact quays. */
+class JourneyBubblesTest {
+
+    @Test
+    fun `a bubble at each boarding and alighting quay, a transfer's two apart`() {
+        // C2 north-bound, then the 26 from a quay 25 m east of the C2's alighting quay, east-bound.
+        val c2 = JourneyFixtures.ride(
+            "C2", "e2001a",
+            path = listOf(47.200 to -1.550, 47.205 to -1.550, 47.210 to -1.550),
+            stops = listOf(47.200 to -1.550, 47.205 to -1.550, 47.210 to -1.550),
+        )
+        val l26 = JourneyFixtures.ride(
+            "26", "0076bd",
+            path = listOf(47.210 to -1.5497, 47.210 to -1.540),
+            stops = listOf(47.210 to -1.5497, 47.210 to -1.540),
+        ).copy(directionName = "Jonelière", transportMode = com.bustramnantes.app.domain.model.TransportMode.TRAM)
+        val bubbles = journeyBubbles(JourneyFixtures.journey(c2, JourneyFixtures.walk(47.210 to -1.550, 47.210 to -1.5497), l26))
+        assertEquals(listOf("b0", "a0", "b1", "a1"), bubbles.map { it.key })
+        assertEquals(listOf("Montez ici", "Descendez ici", "Montez ici", "Descendez ici"), bubbles.map { it.title })
+        // At the quays themselves.
+        assertEquals(47.210, bubbles[2].lat, 0.0)
+        assertEquals(-1.5497, bubbles[2].lon, 0.0)
+        // The badge and where it goes / where to get off.
+        val board26 = bubbles[2].rows.single()
+        assertEquals("26", board26.badges.single().text)
+        assertEquals("#0076BD", board26.badges.single().color)
+        assertEquals(com.bustramnantes.app.domain.model.TransportMode.TRAM, board26.badges.single().mode)
+        assertEquals("→ Jonelière", board26.label)
+        assertEquals("Stop 2", bubbles[1].rows.single().label)
+        // The transfer's two quays (25 m apart east-west) never point their bubbles at each other: the
+        // C2's alighting one goes beyond where the C2 arrives (north), the 26's boarding one east.
+        assertEquals(com.bustramnantes.app.presentation.common.map.BubbleSide.ABOVE, bubbles[1].side)
+        assertEquals(com.bustramnantes.app.presentation.common.map.BubbleSide.RIGHT, bubbles[2].side)
+        // Alone: the first boarding bubble sits off the line, opposite to where the C2 sets off (north).
+        assertEquals(com.bustramnantes.app.presentation.common.map.BubbleSide.BELOW, bubbles[0].side)
+        // Journey order is priority order; a tap opens the stop.
+        assertEquals(listOf(0, 1, 2, 3), bubbles.map { it.priority })
+        assertEquals(c2.concernedStops.first().stopId, bubbles[0].stopId)
+    }
+
+    @Test
+    fun `a walk-only journey has no bubble, the model carries them`() {
+        assertTrue(journeyBubbles(JourneyFixtures.journey(JourneyFixtures.walk(47.2 to -1.5, 47.21 to -1.5))).isEmpty())
+        val ride = JourneyFixtures.ride("3", "0076bd", path = listOf(47.2 to -1.5, 47.21 to -1.5), stops = listOf(47.2 to -1.5, 47.21 to -1.5))
+        assertEquals(2, journeyMapModel(JourneyFixtures.journey(ride))!!.bubbles.size)
+        assertEquals(2, optionRoutes(listOf(JourneyFixtures.journey(ride))).single().bubbles.size)
+    }
+}

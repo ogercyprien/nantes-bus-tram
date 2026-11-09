@@ -2,7 +2,14 @@ package com.bustramnantes.app.presentation.itinerary.map
 
 import com.bustramnantes.app.domain.model.Journey
 import com.bustramnantes.app.domain.model.JourneySection
+import com.bustramnantes.app.presentation.common.map.BubbleBadge
+import com.bustramnantes.app.presentation.common.map.BubbleRow
+import com.bustramnantes.app.presentation.common.map.BubbleSide
+import com.bustramnantes.app.presentation.common.map.MapBubble
+import com.bustramnantes.app.presentation.common.map.MapBubbles
 import com.bustramnantes.app.presentation.common.utils.parseWktLineString
+import kotlin.math.cos
+import kotlin.math.hypot
 
 /** A WGS84 point. */
 data class MapPoint(val lat: Double, val lon: Double)
@@ -28,12 +35,16 @@ data class JourneyMapStop(
     val color: String,
 )
 
-/** Everything the journey map draws for one [Journey]. [origin]/[destination] = the start and arrival markers. */
+/**
+ * Everything the journey map draws for one [Journey]. [origin]/[destination] = the start and arrival
+ * markers; [bubbles] = where to board and alight each ride, at the exact quays ([journeyBubbles]).
+ */
 data class JourneyMapModel(
     val legs: List<JourneyMapLeg>,
     val stops: List<JourneyMapStop>,
     val origin: MapPoint,
     val destination: MapPoint,
+    val bubbles: List<MapBubble> = emptyList(),
 ) {
     /** Every point drawn, for fitting the camera. */
     val allPoints: List<MapPoint> get() = legs.flatMap { it.points } + origin + destination
@@ -75,7 +86,81 @@ fun journeyMapModel(journey: Journey): JourneyMapModel? {
     }
     val first = legs.firstOrNull()?.points?.firstOrNull() ?: return null
     val last = legs.last().points.last()
-    return JourneyMapModel(legs, stops, first, last)
+    return JourneyMapModel(legs, stops, first, last, journeyBubbles(journey))
+}
+
+/** Title colours of the boarding / alighting bubbles (the start dot's green; a red for "get off"). */
+internal const val BOARD_COLOR = "#2E7D32"
+internal const val ALIGHT_COLOR = "#C62828"
+
+/**
+ * Where to board and alight each ride of [journey], as map bubbles at the **exact quays**
+ * (`ConcernedStop.lat/lon` are the quay's GTFS position, not the stop's): "Montez ici" + the line's
+ * badge + "→ direction" at the boarding quay, "Descendez ici" + the badge + the stop name at the
+ * alighting one - at the departure, at every transfer (the quay you get off at and the one you get on
+ * at, which can be across the street or around the corner) and at the arrival. Compact at low zoom:
+ * "Montez [C6]" / "Descendez [C6]".
+ *
+ * Each bubble is pushed away from the other bubbles nearby (a transfer's two quays: opposite sides)
+ * and off its ride's own line: a boarding bubble opposite to where the ride sets off, an alighting
+ * one beyond where it ends. Priorities follow the journey (its first boarding first). Taps open the stop.
+ */
+fun journeyBubbles(journey: Journey): List<MapBubble> {
+    class Spec(val key: String, val lat: Double, val lon: Double, val bias: Pair<Double, Double>, val make: (BubbleSide, Int) -> MapBubble)
+    val specs = ArrayList<Spec>()
+    val rides = journey.sections.filterIsInstance<JourneySection.Transit>()
+    for ((k, ride) in rides.withIndex()) {
+        val board = ride.concernedStops.firstOrNull() ?: continue
+        val alight = ride.concernedStops.last()
+        val badge = BubbleBadge(ride.lineNumber, hexColor(ride.lineColor), hexColor(ride.lineTextColor, fallback = "#FFFFFF"), ride.transportMode)
+        val path = parseWktLineString(ride.tripGeometryWkt).map { (lat, lon) -> MapPoint(lat, lon) }
+            .ifEmpty { ride.concernedStops.map { MapPoint(it.lat, it.lon) } }
+        // Off the ride's line: away from where it sets off, beyond where it ends.
+        val setsOff = heading(path)
+        val ends = heading(path.asReversed())
+        specs += Spec("b$k", board.lat, board.lon, -setsOff.first * BIAS to -setsOff.second * BIAS) { side, priority ->
+            MapBubble(
+                key = "b$k", lat = board.lat, lon = board.lon, side = side,
+                rows = listOf(BubbleRow(listOf(badge), ride.directionName.takeIf { it.isNotBlank() }?.let { "→ $it" })),
+                title = "Montez ici", compactTitle = "Montez", titleColor = BOARD_COLOR,
+                priority = priority, stopId = board.stopId,
+            )
+        }
+        specs += Spec("a$k", alight.lat, alight.lon, -ends.first * BIAS to -ends.second * BIAS) { side, priority ->
+            MapBubble(
+                key = "a$k", lat = alight.lat, lon = alight.lon, side = side,
+                rows = listOf(BubbleRow(listOf(badge), alight.name.takeIf { it.isNotBlank() })),
+                title = "Descendez ici", compactTitle = "Descendez", titleColor = ALIGHT_COLOR,
+                priority = priority, stopId = alight.stopId,
+            )
+        }
+    }
+    val points = specs.map { it.lat to it.lon }
+    return specs.mapIndexed { i, spec ->
+        val (dx, dy) = MapBubbles.awayFromNeighbours(points, i, spec.bias)
+        spec.make(MapBubbles.sideToward(dx, dy), i)
+    }
+}
+
+/** Weight of the "off the ride's line" push against the neighbours' (each up to 1). */
+private const val BIAS = 0.75
+
+/**
+ * The unit direction (east, north) [path] sets off in, from its first point to the first one at least
+ * 15 m away (the end of a short hop otherwise); (0, 0) for a path that doesn't move.
+ */
+internal fun heading(path: List<MapPoint>): Pair<Double, Double> {
+    val start = path.firstOrNull() ?: return 0.0 to 0.0
+    val k = cos(Math.toRadians(start.lat))
+    var dx = 0.0
+    var dy = 0.0
+    for (p in path) {
+        dx = (p.lon - start.lon) * k * 111_320.0
+        dy = (p.lat - start.lat) * 111_320.0
+        if (hypot(dx, dy) >= 15.0) break
+    }
+    val d = hypot(dx, dy)
+    return if (d < 0.5) 0.0 to 0.0 else dx / d to dy / d
 }
 
 /** `"007A45"` or `"#007A45"` -> `"#007A45"`; blank/invalid -> [fallback]. */

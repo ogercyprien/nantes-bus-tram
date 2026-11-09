@@ -43,9 +43,13 @@ import androidx.core.content.ContextCompat
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
+import com.bustramnantes.app.domain.model.BoardingQuay
 import com.bustramnantes.app.domain.model.LineDirection
 import com.bustramnantes.app.domain.model.Stop
 import com.bustramnantes.app.presentation.common.components.OfflineAwareContent
+import com.bustramnantes.app.presentation.common.map.MapBubble
+import com.bustramnantes.app.presentation.common.map.MapBubbleLayers
+import com.bustramnantes.app.presentation.common.map.MapBubbles
 import com.bustramnantes.app.presentation.common.map.NaolibMapView
 import com.bustramnantes.app.presentation.common.navigation.Screen
 import com.bustramnantes.app.presentation.stop.StopDetailEffect
@@ -63,7 +67,9 @@ import com.bustramnantes.transit.lines.MapRoute
 import com.bustramnantes.transit.lines.WebMercator
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
+import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.camera.CameraUpdateFactory
+import org.maplibre.android.geometry.LatLngBounds
 import org.maplibre.android.geometry.LatLng
 import org.maplibre.android.location.LocationComponent
 import org.maplibre.android.location.LocationComponentActivationOptions
@@ -76,8 +82,16 @@ import org.maplibre.android.style.sources.GeoJsonSource
 /**
  * What the map's ring marks: [stop], on the marker of StopPlace [stopPlaceId] (any member's when
  * null) nearest ([x], [y]) (Web Mercator) - the tapped marker, found again in each zoom's layout.
+ * [focus]: the directions the tap focused (a side of a stop split by direction), whose quays the
+ * camera shows. A new object per selection: the camera goes to the stop's quays on each one.
  */
-private class MapSelection(val stop: Stop, val stopPlaceId: String?, val x: Double, val y: Double)
+private class MapSelection(
+    val stop: Stop,
+    val stopPlaceId: String?,
+    val x: Double,
+    val y: Double,
+    val focus: Set<LineDirection> = emptySet(),
+)
 
 private const val DEFAULT_ZOOM = 12.0
 private const val FOCUSED_ZOOM = 16.0
@@ -89,6 +103,12 @@ private const val LOCATION_POLL_DELAY_MS = 500L
 private const val TAP_TOLERANCE_DP = 20f
 /** Peek height of the in-screen Stop Detail sheet - shows the header + actions + first departures. */
 private val STOP_SHEET_PEEK_HEIGHT = 300.dp
+/** Zooms the camera keeps to when it shows a stop's quays: close enough to tell the pavements apart. */
+private const val QUAYS_MIN_ZOOM = 15.5
+private const val QUAYS_MAX_ZOOM = 18.0
+/** Quay bubbles: from this zoom (below, the stop is a dot among many), full (directions) from 17. */
+private const val QUAY_BUBBLES_MIN_ZOOM = 14.5f
+private const val QUAY_BUBBLES_FULL_ZOOM = 17f
 
 /**
  * Full-screen Naolib network map, on the shared [NaolibMapView] (base style + lifecycle forwarding)
@@ -105,6 +125,15 @@ private val STOP_SHEET_PEEK_HEIGHT = 300.dp
  * from the stops unselects the stop: the ring goes and the sheet is hidden (polling stops). Dragging
  * the sheet to `Hidden` (or Back) only dismisses it: the ring stays, to show what was looked up.
  * The map stays full-screen under the sheet (no split layout).
+ *
+ * **Where to board.** The open stop's quays are shown at their exact GTFS positions (the stop's marker
+ * sits on the drawn lines, not on the pavement) with a bubble each: the lines boarding there and where
+ * they go ([MapBubbles.forQuays], "[C6] → Hôtel de Ville"), compact (badges only) below zoom 17,
+ * giving way to each other on a collision (their dots stay). The camera fits the quays above the
+ * sheet. Map and sheet are linked through the sheet's focus ([StopDetailUiState.focusedDirections]):
+ * tapping a bubble focuses its directions in the sheet (highlighted, listed first); "Où monter" on a
+ * direction block focuses it and brings the camera to its quay; focused quays' bubbles are outlined,
+ * always full and never hidden.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @SuppressLint("MissingPermission")
@@ -175,21 +204,42 @@ fun MapScreen(
     // sheet is dismissed, so it's easy to see which one was just looked up - until a tap away from
     // the stops unselects it.
     var selection by remember { mutableStateOf<MapSelection?>(null) }
+    // The selected stop's boarding points and their bubbles (see "Where to board" above).
+    var quays by remember { mutableStateOf<List<BoardingQuay>>(emptyList()) }
+    var bubbles by remember { mutableStateOf<List<MapBubble>>(emptyList()) }
+    val latestBubbles by rememberUpdatedState(bubbles)
+    val bubbleLayers = remember { MapBubbleLayers(fullFromZoom = QUAY_BUBBLES_FULL_ZOOM, minZoom = QUAY_BUBBLES_MIN_ZOOM) }
 
     // Selects a stop: highlight ring + center camera + re-point the in-screen Stop Detail sheet at it.
     // No navigation - the sheet lives in this screen. The sheet is *raised* by a separate effect keyed
     // on the selected stop id (so it animates only once the sheet content actually exists - see below).
     // [marker]: the line-map marker tapped, when the stop has several (see [StopMarkerPick]); the ring
-    // and the camera go to it, and [focus] lists the directions boarding there.
+    // and [focus] lists the directions boarding there. The camera follows once the stop's quays are
+    // known (the effect keyed on the selection): it shows them, the focused ones when there are some.
     fun selectStopOnMap(stop: Stop, marker: LineMap.StopMarker? = null, focus: Set<LineDirection> = emptySet()) {
         val lat = marker?.let { WebMercator.lat(it.y) } ?: stop.lat
         val lon = marker?.let { WebMercator.lon(it.x) } ?: stop.lon
-        selection = MapSelection(stop, marker?.stopId, WebMercator.x(lon), WebMercator.y(lat))
+        selection = MapSelection(stop, marker?.stopId, WebMercator.x(lon), WebMercator.y(lat), focus)
         stopDetailViewModel.selectStop(stop.id, focus)
-        mapLibreMap?.animateCamera(
-            CameraUpdateFactory.newLatLngZoom(LatLng(lat, lon), FOCUSED_ZOOM),
-            CAMERA_ANIM_MS,
+    }
+
+    // The camera on [points] (quays), above the sheet's peek and below the search bar.
+    fun showQuays(points: List<LatLng>) {
+        val map = mapLibreMap ?: return
+        val density = context.resources.displayMetrics.density
+        val padding = intArrayOf(
+            (72 * density).toInt(), (140 * density).toInt(), (72 * density).toInt(),
+            ((STOP_SHEET_PEEK_HEIGHT.value + 56) * density).toInt(),
         )
+        cameraForQuays(map, points, padding, QUAYS_MIN_ZOOM, QUAYS_MAX_ZOOM)?.let {
+            map.animateCamera(CameraUpdateFactory.newCameraPosition(it), CAMERA_ANIM_MS)
+        }
+    }
+
+    // The quays boarding one of [directions] (all of them when none does).
+    fun quayPoints(directions: Set<LineDirection>): List<LatLng> {
+        val focused = quays.filter { q -> q.lines.any { it.lineDirection in directions } }
+        return focused.ifEmpty { quays }.map { LatLng(it.lat, it.lon) }
     }
 
     // Recenter the camera on the user's last known fix. If permission is missing, request it (the
@@ -228,6 +278,8 @@ fun MapScreen(
         loadedStyle.addLayer(MapStyleIds.selectedStopLayer())
         loadedStyle.addSource(MapStyleIds.stopsGeoJsonSource(latestStops))
         loadedStyle.addLayer(MapStyleIds.stopsCircleLayer())
+        // The quay bubbles on top of everything (the line map goes below the ring, further down).
+        bubbleLayers.addTo(loadedStyle)
 
         map.moveCamera(
             CameraUpdateFactory.newLatLngZoom(LatLng(NANTES_LATITUDE, NANTES_LONGITUDE), DEFAULT_ZOOM),
@@ -237,6 +289,16 @@ fun MapScreen(
         val tapTolerancePx = TAP_TOLERANCE_DP * density
         map.addOnMapClickListener { latLng ->
             val screenPoint = map.projection.toScreenLocation(latLng)
+            // A quay bubble (or its dot) first: it focuses its directions in the sheet (raised again
+            // if it was dismissed) and brings the camera onto it.
+            val bubble = MapBubbleLayers.keyAt(map, screenPoint, 10 * density)
+                ?.let { key -> latestBubbles.firstOrNull { it.key == key } }
+            val selected = selection
+            if (bubble != null && selected != null) {
+                stopDetailViewModel.selectStop(selected.stop.id, bubble.lineDirections)
+                showQuays(listOf(LatLng(bubble.lat, bubble.lon)))
+                return@addOnMapClickListener true
+            }
             // Query a padded box (not the exact pixel) so small stop dots are forgiving to tap.
             val tapBox = android.graphics.RectF(
                 screenPoint.x - tapTolerancePx,
@@ -314,6 +376,31 @@ fun MapScreen(
             ?.setGeoJson(MapStyleIds.stopsToFeatureCollection(listOfNotNull(ring)))
     }
 
+    // The selected stop's quays, and the camera on them: on the focused ones (a side of a stop split by
+    // direction) or all of them; on the marker when the network knows no quay to board at.
+    LaunchedEffect(selection, mapLibreMap) {
+        val sel = selection
+        quays = if (sel == null) emptyList() else viewModel.boardingQuays(sel.stop.id)
+        if (sel == null || mapLibreMap == null) return@LaunchedEffect
+        if (quays.isNotEmpty()) {
+            showQuays(quayPoints(sel.focus))
+        } else {
+            mapLibreMap?.animateCamera(
+                CameraUpdateFactory.newLatLngZoom(LatLng(WebMercator.lat(sel.y), WebMercator.lon(sel.x)), FOCUSED_ZOOM),
+                CAMERA_ANIM_MS,
+            )
+        }
+    }
+
+    // The quay bubbles, emphasised where the sheet focuses (drawn off the main thread).
+    LaunchedEffect(style, quays, stopDetailUiState.focusedDirections) {
+        val s = style ?: return@LaunchedEffect
+        bubbles = MapBubbles.forQuays(quays, stopDetailUiState.focusedDirections, selection?.stop?.id)
+        val density = context.resources.displayMetrics.density
+        val rendered = withContext(Dispatchers.Default) { MapBubbleLayers.render(bubbles, density) }
+        bubbleLayers.show(s, rendered)
+    }
+
     // "Voir sur la carte": preselect + open the sheet for the stop the dialog handed us (via this
     // entry's SavedStateHandle, read above). Re-runs once the stops list / map are ready, then clears
     // the key so a recomposition/restore doesn't reopen it.
@@ -334,7 +421,7 @@ fun MapScreen(
         val stop = stopDetailUiState.stop ?: return@LaunchedEffect
         val map = mapLibreMap ?: return@LaunchedEffect
         if (selection != null || sheetState.bottomSheetState.targetValue == SheetValue.Hidden) return@LaunchedEffect
-        selection = MapSelection(stop, null, WebMercator.x(stop.lon), WebMercator.y(stop.lat))
+        selection = MapSelection(stop, null, WebMercator.x(stop.lon), WebMercator.y(stop.lat), stopDetailUiState.focusedDirections)
         map.moveCamera(CameraUpdateFactory.newLatLngZoom(LatLng(stop.lat, stop.lon), FOCUSED_ZOOM))
     }
 
@@ -377,6 +464,11 @@ fun MapScreen(
             when (effect) {
                 is StopDetailEffect.NavigateToSearch -> navController.navigate(effect.route)
                 is StopDetailEffect.ShowOnMap -> Unit // Already on the map; the action is hidden here.
+                // "Où monter": the sheet down to its peek and the camera on that direction's quay.
+                is StopDetailEffect.LocateOnMap -> {
+                    scope.launch { sheetState.bottomSheetState.partialExpand() }
+                    showQuays(quayPoints(setOf(effect.direction)))
+                }
                 is StopDetailEffect.OpenTimetable -> navController.navigate(
                     Screen.Timetable.createRoute(
                         stopId = effect.stopId,
@@ -517,4 +609,30 @@ private fun enableLocationComponent(map: MapLibreMap, style: Style, context: Con
     } catch (_: SecurityException) {
         null
     }
+}
+
+/**
+ * A camera showing every one of [points] inside the map minus [padding] (left, top, right, bottom,
+ * px), its zoom kept within [minZoom]..[maxZoom] (two quays 5 m apart don't need zoom 21; a stop
+ * spread over 200 m is still shown close up). A clamped zoom keeps the points where the padding puts
+ * them: the target's offset from the points' centre (the padding's doing) is scaled to the new zoom.
+ * Null when the map can't tell yet (not laid out, padding larger than the view).
+ */
+private fun cameraForQuays(map: MapLibreMap, points: List<LatLng>, padding: IntArray, minZoom: Double, maxZoom: Double): CameraPosition? {
+    if (points.isEmpty()) return null
+    // A single point (or quays on one spot): a small box around it, the zoom clamp does the rest.
+    val pad = 0.0002
+    val bounds = LatLngBounds.Builder()
+        .include(LatLng(points.minOf { it.latitude } - pad, points.minOf { it.longitude } - pad))
+        .include(LatLng(points.maxOf { it.latitude } + pad, points.maxOf { it.longitude } + pad))
+        .build()
+    val fitted = runCatching { map.getCameraForLatLngBounds(bounds, padding) }.getOrNull() ?: return null
+    val target = fitted.target ?: return null
+    val zoom = fitted.zoom.coerceIn(minZoom, maxZoom)
+    val centre = bounds.center
+    val scale = Math.pow(2.0, fitted.zoom - zoom)
+    return CameraPosition.Builder()
+        .target(LatLng(centre.latitude + (target.latitude - centre.latitude) * scale, centre.longitude + (target.longitude - centre.longitude) * scale))
+        .zoom(zoom)
+        .build()
 }

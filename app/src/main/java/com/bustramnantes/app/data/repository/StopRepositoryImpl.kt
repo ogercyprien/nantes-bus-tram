@@ -4,6 +4,7 @@ import com.bustramnantes.app.data.network.NetworkIndex
 import com.bustramnantes.app.data.network.TransitNetworkRepository
 import com.bustramnantes.app.domain.model.DataResult
 import com.bustramnantes.app.domain.model.Stop
+import com.bustramnantes.app.domain.model.BoardingQuay
 import com.bustramnantes.app.domain.model.StopQuay
 import com.bustramnantes.app.domain.repository.StopRepository
 import com.bustramnantes.app.domain.util.normalizeForMatch
@@ -56,6 +57,9 @@ class StopRepositoryImpl @Inject constructor(
 
     override suspend fun getStopPlaceQuays(stopPlaceId: String): List<StopQuay> =
         networkRepository.index().stopPlaceQuays(stopPlaceId)
+
+    override suspend fun getBoardingQuays(stopId: String): List<BoardingQuay> =
+        networkRepository.index().boardingQuays(stopId)
 
     override suspend fun getNearbyStops(lat: Double, lon: Double, limit: Int): List<Stop> =
         networkRepository.index().stops

@@ -2,6 +2,7 @@ package com.bustramnantes.app.domain.repository
 
 import com.bustramnantes.app.domain.model.DataResult
 import com.bustramnantes.app.domain.model.Stop
+import com.bustramnantes.app.domain.model.BoardingQuay
 import com.bustramnantes.app.domain.model.StopQuay
 import kotlinx.coroutines.flow.Flow
 
@@ -27,6 +28,12 @@ interface StopRepository {
 
     /** The quays of one GTFS StopPlace (not the whole merged stop) and what boards at each. */
     suspend fun getStopPlaceQuays(stopPlaceId: String): List<StopQuay>
+
+    /**
+     * Where each line direction boards at a stop (any member id of a merged stop): its quays at their
+     * GTFS positions, each with the line directions boarding there - the Plan tab's quay bubbles.
+     */
+    suspend fun getBoardingQuays(stopId: String): List<BoardingQuay>
 
     /**
      * The [limit] stops physically closest to `(lat, lon)`, nearest first, from the installed network.

@@ -1,9 +1,11 @@
 package com.bustramnantes.app.data.network
 
 import com.bustramnantes.app.data.repository.mergeDuplicateStops
+import com.bustramnantes.app.domain.model.BoardingQuay
 import com.bustramnantes.app.domain.model.Direction
 import com.bustramnantes.app.domain.model.Line
 import com.bustramnantes.app.domain.model.LineDirection
+import com.bustramnantes.app.domain.model.QuayLine
 import com.bustramnantes.app.domain.model.ServedLine
 import com.bustramnantes.app.domain.model.Stop
 import com.bustramnantes.app.domain.model.StopQuay
@@ -11,6 +13,7 @@ import com.bustramnantes.app.domain.model.TransportMode
 import com.bustramnantes.transit.Route
 import com.bustramnantes.transit.RouteMode
 import com.bustramnantes.transit.TransitNetwork
+import com.bustramnantes.transit.haversineMeters
 import com.bustramnantes.transit.linkedRoutes
 import com.bustramnantes.transit.raptor.RaptorRouter
 import com.bustramnantes.transit.servedRoutes
@@ -122,6 +125,58 @@ class NetworkIndex(
                 if (pairs[i + 1] < pattern.quays.size - 1) boarding += LineDirection(lines[pattern.route].id, pattern.directionId.toString())
             }
             StopQuay(network.quayLat[q], network.quayLon[q], boarding)
+        }
+    }
+
+    companion object {
+        /** Quays this close are one boarding point in [boardingQuays] (the same pole listed twice). */
+        const val SAME_POLE_METERS = 3.0
+    }
+
+    /**
+     * Where each line direction boards at a display stop (any id [stop] accepts): every quay of every
+     * member StopPlace with something to board (terminus-aware, like [servedLines]: a pattern the quay
+     * only ends doesn't count), at its GTFS position. Quays within [SAME_POLE_METERS] of each other are
+     * one boarding point (their lines merged). Quays come in line catalogue order (by their first
+     * line), their lines too, then by direction. Bacs and trains (appended feeds) count like the rest.
+     */
+    fun boardingQuays(stopId: String): List<BoardingQuay> {
+        class Acc(val stopPlace: Int, val lat: Double, val lon: Double, val keys: java.util.TreeSet<Long> = java.util.TreeSet())
+        val points = ArrayList<Acc>()
+        for (sp in stopPlaces(stopId)) {
+            for (q in network.stopPlaces[sp].quays) {
+                val keys = java.util.TreeSet<Long>()
+                val pairs = network.quayPatterns[q]
+                for (i in pairs.indices step 2) {
+                    val pattern = network.patterns[pairs[i]]
+                    if (pairs[i + 1] < pattern.quays.size - 1) keys += pattern.route * 2L + pattern.directionId
+                }
+                if (keys.isEmpty()) continue
+                val lat = network.quayLat[q]
+                val lon = network.quayLon[q]
+                val same = points.firstOrNull { haversineMeters(it.lat, it.lon, lat, lon) <= SAME_POLE_METERS }
+                if (same != null) same.keys += keys else points += Acc(sp, lat, lon, keys)
+            }
+        }
+        return points.sortedBy { it.keys.first() }.map { acc ->
+            BoardingQuay(
+                stopPlaceId = network.stopPlaces[acc.stopPlace].id,
+                lat = acc.lat,
+                lon = acc.lon,
+                lines = acc.keys.map { key ->
+                    val line = lines[(key / 2).toInt()]
+                    val dir = (key % 2).toInt()
+                    QuayLine(
+                        lineId = line.id,
+                        lineNumber = line.shortName,
+                        lineColor = line.color,
+                        lineTextColor = line.textColor,
+                        mode = line.mode,
+                        direction = dir.toString(),
+                        directionName = line.directionFor(dir).name,
+                    )
+                },
+            )
         }
     }
 

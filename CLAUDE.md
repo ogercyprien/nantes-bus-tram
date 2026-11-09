@@ -209,7 +209,12 @@ timetable. Real time = SIRI + GTFS-RT only. Since 2026-11 not even the plan-app 
   tested) turns a `Journey` into legs (rides along their OSM path in the line colour with a white
   casing and a line badge; walks dotted grey), stops (transfers larger, tappable -> Stop Detail), a
   green start dot and a checkered arrival dot (an icon drawn at runtime: a circle layer can't carry a
-  pattern) at the journey's first/last point; the camera fits it above the sheet.
+  pattern) at the journey's first/last point; the camera fits it above the sheet. **Boarding /
+  alighting bubbles** (`journeyBubbles`, `JourneyMapModel.bubbles`): at every ride's boarding and
+  alighting **quay** (`ConcernedStop.lat/lon` = the quay's GTFS position) a callout "Montez ici [C6] →
+  direction" / "Descendez ici [C6] stop name" (compact "Montez [C6]" below z16, from z11), pushed away
+  from the bubbles nearby (a transfer's two quays) and off the ride's own line; tap = Stop Detail.
+  Walk legs already start/end exactly at the quays (`WalkGraph.pathTo` ends on the target's own point).
 - **Results map**: the results list sits in a non-modal sheet (opens at 55 % of the screen, collapses
   to a strip showing the highlighted journey - tap it for the detail) over `ItineraryOptionsMap`:
   journeys are grouped by route (`optionRoutes`: same lines between the same stops = one line on the
@@ -223,7 +228,8 @@ timetable. Real time = SIRI + GTFS-RT only. Since 2026-11 not even the plan-app 
   14 dp tap box (`nearestRoute`, screen distance) - lanes are 6 dp apart, so the first feature MapLibre
   lists would always win a shared stretch. Tapping a line highlights its route (`HighlightJourney`, wider, on
   top, others faded, list scrolls to its card); opening a journey highlights it too; the highlight
-  survives the real-time recheck like the open journey (`rideKey`).
+  survives the real-time recheck like the open journey (`rideKey`). The highlighted route also shows
+  its boarding/alighting bubbles (`OptionRoute.bubbles`; only that route's, every route's would pile up).
 - Date picker / "plus tôt·plus tard" capped at `min(today+90 d, installed feed's last day)`.
 - **Results chips row** (scrolls sideways, pinned above every list state): the searched time (opens
   `DepartureTimePickerDialog` in place: `ChangeTime` -> same keys as the route args, handed back to
@@ -408,6 +414,30 @@ changing a rule, and keep it in step with the code.**
     those nearest that marker) are highlighted, listed first and named in the header, "Toutes Joies
     (direction …)" (`focusedDirections`).
     The map is full-screen (the old 0.4f "squish" was removed).
+  - **Quay bubbles (where to board)**: the selected stop's boarding points are shown at their exact
+    GTFS quay positions (the stop's marker sits on the drawn lines, not on the pavement: Rond-Point de
+    Rennes 26 vs C2, Bretéché's C6 one way and the other, Talensac's two pavements, Pirmil's 6 quays).
+    `NetworkIndex.boardingQuays` (pure, `BoardingQuay`/`QuayLine`): every member StopPlace's quays,
+    terminus-aware like `servedLines` (a test checks they board exactly what the stop serves), quays
+    ≤ 3 m apart merged. `MapBubbles.forQuays`: one bubble per quay, rows = lines going the same way
+    ("[C4] [36] [38] → Greneraie", ≤ 3 rows then "+ n autres directions"), side away from the stop's
+    other quays (`awayFromNeighbours`: facing quays get opposite pavements, a big stop spreads like a
+    star). Camera: fits the quays above the sheet's peek, zoom clamped 15.5-18 (`cameraForQuays`), on
+    each selection (the tapped side's quays for a split stop). Linked through the sheet's focus: a tap
+    on a bubble (or its dot) focuses its directions (`selectStop(id, focus)`); "Où monter" (pin icon)
+    on a direction block, Plan tab only, focuses it and sends `StopDetailEffect.LocateOnMap` (sheet to
+    its peek, camera on its quay). Focused quays' bubbles are outlined orange, always full, never hidden.
+    Bubbles go when the ring does (tap away).
+- **Map bubbles** (`presentation/common/map/`, shared by the Plan tab and the itinerary maps):
+  `MapBubble` (pure model: title, rows of `BubbleBadge` + label, `BubbleSide`, priority, emphasis);
+  `MapBubbleIcons` draws each as a bitmap with Android `Canvas` (rounded box + tail on the side facing
+  the point, badges shaped like `LineBadge`: bus pill, tram rounded rectangle, train plate, boat hull;
+  `ensureAccessibleTextColor`); `MapBubbleLayers` = one GeoJSON source, a dot layer (always), a
+  symbol layer whose `icon-image` steps from the compact to the full icon at a zoom (evaluated per
+  integer tile zoom), `icon-anchor` = the side, `icon-allow-overlap` false + `symbol-sort-key` =
+  priority (colliding bubbles hide until zoomed in, their dots stay), and an emphasised layer on top
+  (overlap allowed). Added last, so line labels give way to bubbles. Icons are rendered off the main
+  thread; the layers remove the ones no longer used. Symbol text would not do (no coloured badges).
 - `StopDetailViewModel` is **re-targetable** (`selectStop`/`clearSelection`; `currentStopId` is a
   `var`) so the map reuses ONE instance across taps — no per-stop instance leak / no piling-up 30s
   pollers. Dialog entry points still seed it once from the `stopId` route arg. (The `lowered` route
@@ -469,7 +499,8 @@ changing a rule, and keep it in step with the code.**
   hand-written protobuf decoder (no Wire/protobuf runtime — F-Droid friendly).
 
 ## Feature state (implemented)
-Map with our own drawing of the Naolib lines (side by side, from GTFS + OSM, offline) + line-number labels + stops;
+Map with our own drawing of the Naolib lines (side by side, from GTFS + OSM, offline) + line-number labels + stops,
+and the open stop's quays with "where to board" bubbles (also at every boarding/alighting quay on the itinerary maps);
 unified search (stops/addresses/itinerary); stop detail with all lines/directions (terminus-aware),
 "Provisoire" boards and short-run labels; theoretical timetables (local); itinerary results and journey detail on a map (street-accurate ride
 paths from OSM, side-by-side lanes for shared paths); favorites (stop / stop+line /
@@ -487,5 +518,6 @@ Tests (`:transit`): `GtfsConverterTest`, `RaptorTest`, `RealtimeTest`,
 `JourneyPhantomCheckTest`, `JourneyWalkTrimmingTest`, `DepartureGroupingTest`, `PhantomDeparturesTest`,
 `LiveApiShapeDecodingTest`, `ErrorMessagesTest`, `ItineraryTimeShiftTest`,
 `JourneyShareTextTest`, `TimetableHourBlocksTest`, `StopDetailFavoritesTest`, `GtfsRtDisruptionRepositoryTest`,
-`DisruptionRelevanceTest`, `StreetWalkPlanningTest`, `JourneyMapModelTest`, `OptionLanesTest`, `LineMapLayersTest`, … (`:transit` also `ServiceAlertsTest`,
+`DisruptionRelevanceTest`, `StreetWalkPlanningTest`, `JourneyMapModelTest` (+ `JourneyBubblesTest`), `OptionLanesTest`, `LineMapLayersTest`,
+`BoardingQuaysTest` (seed network), `MapBubblesTest`, … (`:transit` also `ServiceAlertsTest`,
 `WalkGraphTest`, `BacsDeLoireTest`, `SncfTrainsTest`, `GtfsPublicationTest`, `SeedManifestTest`) Live, opt-in: `LiveLocalVsPlanAppItineraryTest` (official planner as a reference only).

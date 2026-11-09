@@ -219,6 +219,12 @@ class StopDetailViewModel @Inject constructor(
                 }
             }
             is StopDetailEvent.TimetableClicked -> openTimetable(event.group)
+            is StopDetailEvent.LocateDirectionClicked -> {
+                val direction = LineDirection(event.group.lineId, event.group.direction.code)
+                _uiState.update { it.copy(focusedDirections = setOf(direction)) }
+                saveSelection(currentStopId, setOf(direction))
+                viewModelScope.launch { _effects.emit(StopDetailEffect.LocateOnMap(direction)) }
+            }
             is StopDetailEvent.DisruptionClicked -> _uiState.update { it.copy(openDisruption = event.disruption) }
             StopDetailEvent.DismissDisruption -> _uiState.update { it.copy(openDisruption = null) }
         }
