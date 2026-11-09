@@ -1,0 +1,3 @@
+- Trains : TER et tram-train entre les gares de la métropole, dans les horaires et les itinéraires
+- Itinéraires : filtres par mode et par ligne, trajets accessibles en fauteuil roulant, marche limitée, tri, départs suivants, une carte par trajet, heure modifiable et départ/arrivée inversables depuis les résultats
+- Plan et itinéraires : des bulles montrent le point d'arrêt exact où monter et descendre

@@ -1,0 +1,3 @@
+- Trains: TER and tram-train between the métropole's stations, in timetables and itineraries
+- Itineraries: mode and line filters, wheelchair-accessible routes, limited walking, sorting, next departures, one card per route, change the time or swap origin and destination from the results
+- Map and itineraries: bubbles show the exact boarding and alighting point
