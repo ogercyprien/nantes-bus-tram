@@ -58,8 +58,11 @@ object MapBubbles {
     /** Other points closer than this push a bubble away (metres): the quays of one stop, a transfer's two quays. */
     const val NEIGHBOUR_METERS = 150.0
 
-    /** Rows of a quay bubble before the rest is summed up as "+ n autres directions". */
-    const val MAX_ROWS = 3
+    /**
+     * Direction rows a quay bubble shows; past them one more row sums up the rest ("+ n autres
+     * directions"). Four keeps a busy quay (Pirmil, Haluchère) readable without a second look.
+     */
+    const val MAX_ROWS = 4
 
     /** Badges on a row (or a compact bubble) before a "+n". */
     const val MAX_BADGES = 6
@@ -130,7 +133,7 @@ object MapBubbles {
 
     /**
      * A quay's rows: its lines grouped by where they go (in the quay's line order), each row
-     * "badges → direction"; past [MAX_ROWS] the last row counts the directions left.
+     * "badges → direction"; past [MAX_ROWS] rows, one extra row counts the directions left.
      */
     fun quayRows(quay: BoardingQuay): List<BubbleRow> {
         val byDirection = LinkedHashMap<String, MutableList<BubbleBadge>>()
@@ -141,8 +144,9 @@ object MapBubbles {
         }
         val rows = byDirection.map { (name, badges) -> BubbleRow(badges, if (name.isBlank()) null else "→ $name") }
         if (rows.size <= MAX_ROWS) return rows
-        val rest = rows.size - (MAX_ROWS - 1)
-        return rows.take(MAX_ROWS - 1) + BubbleRow(emptyList(), "+ $rest autres directions")
+        val rest = rows.size - MAX_ROWS
+        val more = if (rest == 1) "+ 1 autre direction" else "+ $rest autres directions"
+        return rows.take(MAX_ROWS) + BubbleRow(emptyList(), more)
     }
 
     /** `"007A45"` or `"#007A45"` -> `"#007A45"`; blank/invalid -> [fallback]. */

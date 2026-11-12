@@ -54,10 +54,17 @@ class MapBubblesTest {
         assertEquals("#E2001A", rows[0].badges[0].color)
         assertEquals(TransportMode.TRAM, rows[1].badges.single().mode)
 
-        val busy = quay(47.19, -1.54, *(1..5).map { line("$it", "0", "Dest $it") }.toTypedArray())
-        val busyRows = MapBubbles.quayRows(busy)
-        assertEquals(MapBubbles.MAX_ROWS, busyRows.size)
-        assertEquals("+ 3 autres directions", busyRows.last().label)
+        val four = quay(47.19, -1.54, *(1..4).map { line("$it", "0", "Dest $it") }.toTypedArray())
+        assertEquals((1..4).map { "→ Dest $it" }, MapBubbles.quayRows(four).map { it.label })
+
+        val five = quay(47.19, -1.54, *(1..5).map { line("$it", "0", "Dest $it") }.toTypedArray())
+        val fiveRows = MapBubbles.quayRows(five)
+        assertEquals(MapBubbles.MAX_ROWS + 1, fiveRows.size)
+        assertEquals("→ Dest 4", fiveRows[MapBubbles.MAX_ROWS - 1].label)
+        assertEquals("+ 1 autre direction", fiveRows.last().label)
+
+        val busy = quay(47.19, -1.54, *(1..7).map { line("$it", "0", "Dest $it") }.toTypedArray())
+        assertEquals("+ 3 autres directions", MapBubbles.quayRows(busy).last().label)
     }
 
     @Test

@@ -420,7 +420,7 @@ changing a rule, and keep it in step with the code.**
     `NetworkIndex.boardingQuays` (pure, `BoardingQuay`/`QuayLine`): every member StopPlace's quays,
     terminus-aware like `servedLines` (a test checks they board exactly what the stop serves), quays
     ≤ 3 m apart merged. `MapBubbles.forQuays`: one bubble per quay, rows = lines going the same way
-    ("[C4] [36] [38] → Greneraie", ≤ 3 rows then "+ n autres directions"), side away from the stop's
+    ("[C4] [36] [38] → Greneraie", ≤ 4 direction rows, then one more "+ n autres directions"), side away from the stop's
     other quays (`awayFromNeighbours`: facing quays get opposite pavements, a big stop spreads like a
     star). Camera: fits the quays above the sheet's peek, zoom clamped 15.5-18 (`cameraForQuays`), on
     each selection (the tapped side's quays for a split stop). Linked through the sheet's focus: a tap
