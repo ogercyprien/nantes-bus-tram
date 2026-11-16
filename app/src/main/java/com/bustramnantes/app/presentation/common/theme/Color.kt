@@ -5,8 +5,10 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.ui.graphics.Color
 
 /**
- * Static (non-dynamic-color) fallback palette, used on API < 31 or when the user disables
- * dynamic color. Seeded around a transit-app blue/teal - Naolib itself has no single fixed brand
+ * Static palette, the default (Material You is an opt-in switch in Settings, see `BusEtTramTheme`).
+ * White cards on a neutral blue-grey ground: `background`/`surface` are the ground, the cards, sheets
+ * and search fields are `surfaceContainerLowest`, icon discs and segmented tracks
+ * `surfaceContainerHigh`. Colours that have no Material role are in [ExtendedColors]. Seeded around a transit-app blue/teal - Naolib itself has no single fixed brand
  * hue across bus/tram lines, so this is a neutral app identity color, not a line color.
  *
  * Individual line colors always come from the API and are rendered via
@@ -34,13 +36,26 @@ internal val BrandOnErrorLight = Color(0xFFFFFFFF)
 internal val BrandErrorContainerLight = Color(0xFFFFDAD6)
 internal val BrandOnErrorContainerLight = Color(0xFF410002)
 
-internal val BrandBackgroundLight = Color(0xFFF7FAFD)
+internal val BrandBackgroundLight = Color(0xFFF2F5F8)
 internal val BrandOnBackgroundLight = Color(0xFF181C1E)
-internal val BrandSurfaceLight = Color(0xFFF7FAFD)
+internal val BrandSurfaceLight = Color(0xFFF2F5F8)
 internal val BrandOnSurfaceLight = Color(0xFF181C1E)
 internal val BrandSurfaceVariantLight = Color(0xFFDCE4E9)
 internal val BrandOnSurfaceVariantLight = Color(0xFF40484C)
 internal val BrandOutlineLight = Color(0xFF71797D)
+internal val BrandOutlineVariantLight = Color(0xFFDCE4E9)
+
+// Surface containers, lightest (cards) to darkest (icon discs, segmented tracks).
+internal val BrandSurfaceContainerLowestLight = Color(0xFFFFFFFF)
+internal val BrandSurfaceContainerLowLight = Color(0xFFF8FAFC)
+internal val BrandSurfaceContainerLight = Color(0xFFEDF1F4)
+internal val BrandSurfaceContainerHighLight = Color(0xFFE6ECF0)
+internal val BrandSurfaceContainerHighestLight = Color(0xFFDFE6EA)
+internal val BrandSurfaceBrightLight = Color(0xFFF8FAFC)
+internal val BrandSurfaceDimLight = Color(0xFFD8DEE2)
+internal val BrandInverseSurfaceLight = Color(0xFF2A3136)
+internal val BrandInverseOnSurfaceLight = Color(0xFFEDF1F4)
+internal val BrandInversePrimaryLight = Color(0xFF8ECFFF)
 
 internal val BrandPrimaryDark = Color(0xFF8ECFFF)
 internal val BrandOnPrimaryDark = Color(0xFF003548)
@@ -69,6 +84,16 @@ internal val BrandOnSurfaceDark = Color(0xFFE0E3E5)
 internal val BrandSurfaceVariantDark = Color(0xFF40484C)
 internal val BrandOnSurfaceVariantDark = Color(0xFFC0C8CD)
 internal val BrandOutlineDark = Color(0xFF8A9297)
+internal val BrandOutlineVariantDark = Color(0xFF40484C)
+
+// In the dark theme the cards are lighter than the ground (#101416), so "lowest" is a raised grey.
+internal val BrandSurfaceContainerLowestDark = Color(0xFF1C2124)
+internal val BrandSurfaceContainerLowDark = Color(0xFF161B1E)
+internal val BrandSurfaceContainerDark = Color(0xFF1F2528)
+internal val BrandSurfaceContainerHighDark = Color(0xFF2A3136)
+internal val BrandSurfaceContainerHighestDark = Color(0xFF353C41)
+internal val BrandSurfaceBrightDark = Color(0xFF363C40)
+internal val BrandSurfaceDimDark = Color(0xFF101416)
 
 internal val LightColorScheme = lightColorScheme(
     primary = BrandPrimaryLight,
@@ -94,6 +119,17 @@ internal val LightColorScheme = lightColorScheme(
     surfaceVariant = BrandSurfaceVariantLight,
     onSurfaceVariant = BrandOnSurfaceVariantLight,
     outline = BrandOutlineLight,
+    outlineVariant = BrandOutlineVariantLight,
+    surfaceContainerLowest = BrandSurfaceContainerLowestLight,
+    surfaceContainerLow = BrandSurfaceContainerLowLight,
+    surfaceContainer = BrandSurfaceContainerLight,
+    surfaceContainerHigh = BrandSurfaceContainerHighLight,
+    surfaceContainerHighest = BrandSurfaceContainerHighestLight,
+    surfaceBright = BrandSurfaceBrightLight,
+    surfaceDim = BrandSurfaceDimLight,
+    inverseSurface = BrandInverseSurfaceLight,
+    inverseOnSurface = BrandInverseOnSurfaceLight,
+    inversePrimary = BrandInversePrimaryLight,
 )
 
 internal val DarkColorScheme = darkColorScheme(
@@ -120,4 +156,12 @@ internal val DarkColorScheme = darkColorScheme(
     surfaceVariant = BrandSurfaceVariantDark,
     onSurfaceVariant = BrandOnSurfaceVariantDark,
     outline = BrandOutlineDark,
+    outlineVariant = BrandOutlineVariantDark,
+    surfaceContainerLowest = BrandSurfaceContainerLowestDark,
+    surfaceContainerLow = BrandSurfaceContainerLowDark,
+    surfaceContainer = BrandSurfaceContainerDark,
+    surfaceContainerHigh = BrandSurfaceContainerHighDark,
+    surfaceContainerHighest = BrandSurfaceContainerHighestDark,
+    surfaceBright = BrandSurfaceBrightDark,
+    surfaceDim = BrandSurfaceDimDark,
 )
