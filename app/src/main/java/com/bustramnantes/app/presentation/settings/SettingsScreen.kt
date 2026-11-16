@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -27,6 +28,7 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -36,6 +38,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
@@ -99,7 +102,9 @@ fun SettingsScreen(
                 ThemeSection(
                     selected = uiState.themeMode,
                     dynamicColorAvailable = uiState.dynamicColorAvailable,
+                    dynamicColor = uiState.dynamicColor,
                     onThemeModeSelected = { viewModel.onEvent(SettingsEvent.ThemeModeSelected(it)) },
+                    onDynamicColorToggled = { viewModel.onEvent(SettingsEvent.DynamicColorToggled(it)) },
                 )
                 HorizontalDivider()
                 CacheSection(
@@ -178,7 +183,9 @@ private fun SectionHeader(title: String, modifier: Modifier = Modifier) {
 private fun ThemeSection(
     selected: ThemeMode,
     dynamicColorAvailable: Boolean,
+    dynamicColor: Boolean,
     onThemeModeSelected: (ThemeMode) -> Unit,
+    onDynamicColorToggled: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Column(modifier = modifier.fillMaxWidth()) {
@@ -200,16 +207,27 @@ private fun ThemeSection(
                 onClick = { onThemeModeSelected(ThemeMode.DARK) },
             )
         }
-        Text(
-            text = if (dynamicColorAvailable) {
-                "La couleur dynamique Material You est appliquée automatiquement d'après votre fond d'écran."
-            } else {
-                "La couleur dynamique Material You nécessite Android 12 ou une version plus récente."
-            },
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-        )
+        // Material You only exists on Android 12+: no switch at all below that.
+        if (dynamicColorAvailable) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .toggleable(value = dynamicColor, role = Role.Switch, onValueChange = onDynamicColorToggled)
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Couleurs du fond d'écran (Material You)", style = MaterialTheme.typography.bodyLarge)
+                    Text(
+                        text = "Désactivé, les couleurs des lignes restent les seules couleurs vives.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Spacer(modifier = Modifier.width(16.dp))
+                Switch(checked = dynamicColor, onCheckedChange = null)
+            }
+        }
     }
 }
 

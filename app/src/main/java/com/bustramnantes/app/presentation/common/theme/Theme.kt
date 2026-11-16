@@ -20,16 +20,16 @@ enum class ThemeMode {
 }
 
 /**
- * App-wide Material3 theme. Applies dynamic color (Material You) on Android 12+ (API 31+)
- * when [dynamicColor] is true, falling back to the static [LightColorScheme]/[DarkColorScheme]
- * on older devices or when dynamic color is disabled/unsupported.
+ * App-wide Material3 theme. The static [LightColorScheme]/[DarkColorScheme] by default; dynamic
+ * color (Material You) on Android 12+ (API 31+) only when [dynamicColor] is true (the user's switch
+ * in Settings, off by default: wallpaper tints on every surface competed with the line colours).
  *
  * @param themeMode drives light/dark regardless of dynamic color; SYSTEM follows the OS setting.
  */
 @Composable
 fun BusEtTramTheme(
     themeMode: ThemeMode = ThemeMode.SYSTEM,
-    dynamicColor: Boolean = true,
+    dynamicColor: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val darkTheme = when (themeMode) {

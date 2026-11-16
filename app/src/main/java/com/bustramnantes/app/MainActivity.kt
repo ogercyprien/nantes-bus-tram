@@ -71,7 +71,10 @@ class MainActivity : ComponentActivity() {
             val themeMode by appPreferencesDataStore.themeMode.collectAsStateWithLifecycle(
                 initialValue = ThemeMode.SYSTEM,
             )
-            BusEtTramTheme(themeMode = themeMode) {
+            val dynamicColor by appPreferencesDataStore.dynamicColor.collectAsStateWithLifecycle(
+                initialValue = false,
+            )
+            BusEtTramTheme(themeMode = themeMode, dynamicColor = dynamicColor) {
                 BusEtTramApp(
                     appPreferencesDataStore = appPreferencesDataStore,
                     favoriteRepository = favoriteRepository,

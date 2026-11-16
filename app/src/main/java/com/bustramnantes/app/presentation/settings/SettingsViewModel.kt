@@ -27,6 +27,9 @@ import kotlinx.coroutines.launch
 sealed interface SettingsEvent {
     data class ThemeModeSelected(val mode: ThemeMode) : SettingsEvent
 
+    /** The "Couleurs du fond d'écran (Material You)" switch was toggled. */
+    data class DynamicColorToggled(val enabled: Boolean) : SettingsEvent
+
     /** "Effacer" tapped - opens the cache-clear confirmation dialog. */
     data object ClearCacheClicked : SettingsEvent
 
@@ -67,6 +70,8 @@ data class SettingsUiState(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     /** Material You dynamic color only applies on API 31+ (see `BusEtTramTheme`). */
     val dynamicColorAvailable: Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S,
+    /** The user turned Material You on (off by default). */
+    val dynamicColor: Boolean = false,
     val stopsCacheTimestamp: Long? = null,
     val linesCacheTimestamp: Long? = null,
     /** `true` while the "Effacer" clear-then-refetch round trip is in flight. */
@@ -115,6 +120,11 @@ class SettingsViewModel @Inject constructor(
             }
         }
         viewModelScope.launch {
+            appPreferencesDataStore.dynamicColor.collect { enabled ->
+                _uiState.update { it.copy(dynamicColor = enabled) }
+            }
+        }
+        viewModelScope.launch {
             favoriteRepository.observeFavorites().collect { favorites ->
                 _uiState.update { it.copy(favoritesCount = favorites.size) }
             }
@@ -125,6 +135,10 @@ class SettingsViewModel @Inject constructor(
     fun onEvent(event: SettingsEvent) {
         when (event) {
             is SettingsEvent.ThemeModeSelected -> selectThemeMode(event.mode)
+            is SettingsEvent.DynamicColorToggled -> {
+                _uiState.update { it.copy(dynamicColor = event.enabled) }
+                viewModelScope.launch { appPreferencesDataStore.setDynamicColor(event.enabled) }
+            }
             SettingsEvent.ClearCacheClicked -> _uiState.update { it.copy(showClearCacheDialog = true) }
             SettingsEvent.ClearCacheDismissed -> _uiState.update { it.copy(showClearCacheDialog = false) }
             SettingsEvent.ClearCacheConfirmed -> clearCache()

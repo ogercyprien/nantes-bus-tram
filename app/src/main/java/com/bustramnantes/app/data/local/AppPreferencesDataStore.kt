@@ -42,6 +42,17 @@ class AppPreferencesDataStore @Inject constructor(
     }
 
     /**
+     * Material You (wallpaper colours, Android 12+): off by default, so the line colours stay the only
+     * saturated colours on a screen and the app keeps its own static palette. Settings > Thème has the
+     * switch.
+     */
+    val dynamicColor: Flow<Boolean> = dataStore.data.map { prefs -> prefs[DYNAMIC_COLOR_KEY] ?: false }
+
+    suspend fun setDynamicColor(enabled: Boolean) {
+        dataStore.edit { prefs -> prefs[DYNAMIC_COLOR_KEY] = enabled }
+    }
+
+    /**
      * Route of the bottom-nav tab ("home" | "search" | "map") last active when the app was
      * backgrounded/closed. Defaults to [DEFAULT_LAST_ACTIVE_TAB] (`"search"`, matching
      * `Screen.Search.BASE_ROUTE` in `presentation.common.navigation` - not imported here to keep
@@ -94,6 +105,7 @@ class AppPreferencesDataStore @Inject constructor(
     private companion object {
         val LAST_SIRI_REQUEST_AT_KEY = longPreferencesKey("last_siri_request_at")
         val THEME_MODE_KEY = stringPreferencesKey("theme_mode")
+        val DYNAMIC_COLOR_KEY = booleanPreferencesKey("dynamic_color")
         val LAST_ACTIVE_TAB_KEY = stringPreferencesKey("last_active_tab")
         val LOCATION_WELCOME_SEEN_KEY = booleanPreferencesKey("location_welcome_seen")
 
