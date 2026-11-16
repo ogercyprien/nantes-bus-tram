@@ -38,6 +38,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import com.bustramnantes.app.presentation.common.theme.maxHeightBelowStatusBar
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -540,8 +541,10 @@ fun MapScreen(
                     uiState = stopDetailUiState,
                     onEvent = stopDetailViewModel::onEvent,
                     showMapAction = false,
+                    // The map draws under the status bar (edge to edge); the expanded sheet doesn't.
                     modifier = Modifier
                         .fillMaxWidth()
+                        .maxHeightBelowStatusBar()
                         .fillMaxHeight(),
                 )
             }

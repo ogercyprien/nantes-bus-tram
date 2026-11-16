@@ -20,12 +20,21 @@ enum class ThemeMode {
     DARK,
 }
 
+/** Whether this preference renders the dark theme right now ([ThemeMode.SYSTEM] follows the OS). */
+@Composable
+fun ThemeMode.isDarkTheme(): Boolean = when (this) {
+    ThemeMode.SYSTEM -> isSystemInDarkTheme()
+    ThemeMode.LIGHT -> false
+    ThemeMode.DARK -> true
+}
+
 /**
  * App-wide Material3 theme. The static [LightColorScheme]/[DarkColorScheme] by default; dynamic
  * color (Material You) on Android 12+ (API 31+) only when [dynamicColor] is true (the user's switch
  * in Settings, off by default: wallpaper tints on every surface competed with the line colours).
  *
  * @param themeMode drives light/dark regardless of dynamic color; SYSTEM follows the OS setting.
+ *   The system bars' icons follow it too ([SystemBarsFollowTheme]).
  */
 @Composable
 fun BusEtTramTheme(
@@ -33,11 +42,8 @@ fun BusEtTramTheme(
     dynamicColor: Boolean = false,
     content: @Composable () -> Unit,
 ) {
-    val darkTheme = when (themeMode) {
-        ThemeMode.SYSTEM -> isSystemInDarkTheme()
-        ThemeMode.LIGHT -> false
-        ThemeMode.DARK -> true
-    }
+    val darkTheme = themeMode.isDarkTheme()
+    SystemBarsFollowTheme(darkTheme)
 
     val colorScheme = when {
         dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {

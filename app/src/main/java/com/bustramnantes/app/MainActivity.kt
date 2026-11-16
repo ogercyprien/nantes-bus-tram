@@ -6,6 +6,9 @@ import android.content.pm.PackageManager
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Scaffold
@@ -66,6 +69,9 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         pendingDeepLinkIntent = intent
+        // Draw under the status and navigation bars; BusEtTramTheme then keeps their icons in step
+        // with the app's own theme (SystemBarsFollowTheme).
+        enableEdgeToEdge()
 
         setContent {
             val themeMode by appPreferencesDataStore.themeMode.collectAsStateWithLifecycle(
@@ -212,7 +218,11 @@ private fun BusEtTramApp(
         currentRoute == Screen.Search.ROUTE_PATTERN ||
         currentRoute == Screen.Map.route
 
+    // No insets here: each screen pads itself (its TopAppBar takes the status bar, the Plan tab's map
+    // draws under it). The bottom bar takes the navigation bar; the padding it leaves is consumed so
+    // the screens above it don't add the navigation bar a second time.
     Scaffold(
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
         bottomBar = {
             if (showBottomBar) {
                 BottomNavigationBar(
@@ -225,7 +235,7 @@ private fun BusEtTramApp(
         AppNavGraph(
             navController = navController,
             startDestination = resolvedStartDestination,
-            modifier = Modifier.padding(innerPadding),
+            modifier = Modifier.padding(innerPadding).consumeWindowInsets(innerPadding),
         )
     }
 

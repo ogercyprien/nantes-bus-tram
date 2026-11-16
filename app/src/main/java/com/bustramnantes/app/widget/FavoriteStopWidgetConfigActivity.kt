@@ -5,6 +5,7 @@ import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -14,6 +15,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
@@ -84,6 +86,7 @@ class FavoriteStopWidgetConfigActivity : ComponentActivity() {
             return
         }
 
+        enableEdgeToEdge()
         setContent {
             BusEtTramTheme {
                 Surface(modifier = Modifier.fillMaxSize()) {
@@ -126,7 +129,7 @@ private fun FavoriteStopWidgetConfigScreen(
 ) {
     val favorites by favoritesFlow.collectAsState(initial = null)
 
-    Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
+    Column(modifier = Modifier.fillMaxSize().safeDrawingPadding().padding(16.dp)) {
         Text(
             text = "Choisir un favori pour le widget",
             style = MaterialTheme.typography.titleLarge,
