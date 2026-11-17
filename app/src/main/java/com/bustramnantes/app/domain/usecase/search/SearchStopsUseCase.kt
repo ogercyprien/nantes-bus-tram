@@ -5,6 +5,7 @@ import com.bustramnantes.app.domain.model.Stop
 import com.bustramnantes.app.domain.repository.FavoriteRepository
 import com.bustramnantes.app.domain.repository.LineRepository
 import com.bustramnantes.app.domain.repository.StopRepository
+import com.bustramnantes.app.domain.util.LineDisplayOrder
 import kotlinx.coroutines.flow.first
 import javax.inject.Inject
 
@@ -77,6 +78,8 @@ class SearchStopsUseCase @Inject constructor(
  * surface that renders search-result-style rows ([SearchStopsUseCase] and
  * [com.bustramnantes.app.domain.usecase.nearby.GetNearbyStopsUseCase]) so the join isn't duplicated.
  *
+ * The lines come in [LineDisplayOrder] (trams first), so every stop row's badges agree.
+ *
  * The catalog MUST be keyed by line **short name** (e.g. "C2", "10"), not [Line.id]: `linkedLines`
  * holds short names, so an id-keyed map would never match and rows would render with no badges.
  */
@@ -85,6 +88,6 @@ internal fun Stop.toStopSearchResult(
     isFavorite: Boolean,
 ): StopSearchResult = StopSearchResult(
     stop = this,
-    lines = linkedLines.mapNotNull { linesByShortName[it] },
+    lines = linkedLines.mapNotNull { linesByShortName[it] }.sortedWith(LineDisplayOrder),
     isFavorite = isFavorite,
 )

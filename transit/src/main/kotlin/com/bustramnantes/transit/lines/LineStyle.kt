@@ -65,8 +65,20 @@ class LineStyle(private val routes: List<MapRoute>) {
 
         private val CHRONOBUS = Regex("C\\d+")
 
-        /** Busway and Chronobus: drawn wider, laid down right after the trams. */
+        /**
+         * Busway and Chronobus: drawn wider, laid down right after the trams. Also the app's list
+         * order (`LineDisplayOrder`: trams, then these, then the other buses), so the map and the
+         * lists agree on which lines are the major ones.
+         */
         fun isMajor(shortName: String): Boolean = shortName == "4" || shortName == "5" || CHRONOBUS.matches(shortName)
+
+        /**
+         * A night bus line (NA, NC, NN, NO, NS: "N" and a letter; the Navibus boats are N1/N2/N3).
+         * Wider than [NIGHT], the ones the map hides, which it contains; the app lists them last.
+         */
+        fun isNight(shortName: String): Boolean = NIGHT_LINE.matches(shortName)
+
+        private val NIGHT_LINE = Regex("N[A-Z]")
 
         /**
          * Width stops (zoom to dp) per kind, linear in between and flat outside. Matched to the official

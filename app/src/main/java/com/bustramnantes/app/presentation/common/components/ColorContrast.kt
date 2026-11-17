@@ -65,3 +65,14 @@ fun ensureAccessibleTextColor(
     val blackRatio = contrastRatio(background, Color.Black)
     return if (whiteRatio >= blackRatio) Color.White else Color.Black
 }
+
+/** Below this contrast against what it sits on, a badge gets an outline (see [needsOutline]). */
+const val BADGE_OUTLINE_MIN_CONTRAST = 1.5
+
+/**
+ * Whether a badge of colour [background] needs a 1 dp outline to stand out from the [surface] it
+ * sits on: the white NC night-bus badge on a white card, a pale yellow on white. Below
+ * [BADGE_OUTLINE_MIN_CONTRAST] the badge's edge is not visible.
+ */
+fun needsOutline(background: Color, surface: Color): Boolean =
+    contrastRatio(background, surface) < BADGE_OUTLINE_MIN_CONTRAST
