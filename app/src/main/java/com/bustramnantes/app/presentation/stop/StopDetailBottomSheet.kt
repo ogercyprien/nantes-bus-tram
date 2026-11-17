@@ -56,8 +56,8 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -69,6 +69,7 @@ import com.bustramnantes.app.presentation.common.components.DisruptionDialog
 import com.bustramnantes.app.presentation.common.components.LineBadgeWithAlert
 import com.bustramnantes.app.presentation.common.components.LineBadge
 import com.bustramnantes.app.presentation.common.components.LineBadgeSize
+import com.bustramnantes.app.presentation.common.components.SheetHandle
 import com.bustramnantes.app.presentation.common.utils.END_OF_SERVICE_LABEL
 import kotlinx.datetime.Instant
 import kotlinx.datetime.TimeZone
@@ -146,6 +147,7 @@ fun StopDetailBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         scrimColor = if (startLowered) Color.Transparent else BottomSheetDefaults.ScrimColor,
+        dragHandle = { SheetHandle() },
         modifier = modifier,
     ) {
         Box(Modifier.fillMaxWidth()) {

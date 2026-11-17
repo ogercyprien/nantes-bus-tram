@@ -67,6 +67,8 @@ import com.bustramnantes.app.presentation.common.components.DisruptionDialog
 import com.bustramnantes.app.presentation.common.navigation.ItineraryTimeMode
 import com.bustramnantes.app.presentation.common.components.EmptyState
 import com.bustramnantes.app.presentation.common.components.OfflineAwareContent
+import com.bustramnantes.app.presentation.common.components.SHEET_HANDLE_HEIGHT
+import com.bustramnantes.app.presentation.common.components.SheetHandle
 
 /**
  * Itinerary results screen: pushed from Search's "Chercher" button in Itinéraire
@@ -266,6 +268,7 @@ private fun JourneyDetailWithMap(
         BottomSheetScaffold(
             scaffoldState = rememberBottomSheetScaffoldState(),
             sheetPeekHeight = peek,
+            sheetDragHandle = { SheetHandle() },
             sheetContent = {
                 // Fill the sheet so the detail's list drives it: collapsing once scrolled to the top.
                 detail(Modifier.fillMaxWidth().fillMaxHeight())
@@ -383,21 +386,9 @@ private fun ResultsWithMap(
 
 /** Share of the screen the results sheet covers when open. */
 private const val RESULTS_SHEET_FRACTION = 0.55f
-private val SHEET_HANDLE_HEIGHT = 20.dp
 private val SHEET_HEADER_HEIGHT = 76.dp
 /** Collapsed sheet: the handle + [ResultsSheetHeader]. */
 private val RESULTS_SHEET_STRIP_HEIGHT = SHEET_HANDLE_HEIGHT + SHEET_HEADER_HEIGHT
-
-@Composable
-private fun SheetHandle() {
-    Box(modifier = Modifier.fillMaxWidth().height(SHEET_HANDLE_HEIGHT), contentAlignment = Alignment.Center) {
-        Box(
-            modifier = Modifier
-                .size(width = 32.dp, height = 4.dp)
-                .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f), RoundedCornerShape(2.dp)),
-        )
-    }
-}
 
 /**
  * The strip the collapsed results sheet shows: the journey highlighted on the map (times, duration,

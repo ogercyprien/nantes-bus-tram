@@ -38,7 +38,6 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import com.bustramnantes.app.presentation.common.theme.maxHeightBelowStatusBar
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -48,11 +47,13 @@ import com.bustramnantes.app.domain.model.BoardingQuay
 import com.bustramnantes.app.domain.model.LineDirection
 import com.bustramnantes.app.domain.model.Stop
 import com.bustramnantes.app.presentation.common.components.OfflineAwareContent
+import com.bustramnantes.app.presentation.common.components.SheetHandle
 import com.bustramnantes.app.presentation.common.map.MapBubble
 import com.bustramnantes.app.presentation.common.map.MapBubbleLayers
 import com.bustramnantes.app.presentation.common.map.MapBubbles
 import com.bustramnantes.app.presentation.common.map.NaolibMapView
 import com.bustramnantes.app.presentation.common.navigation.Screen
+import com.bustramnantes.app.presentation.common.theme.maxHeightBelowStatusBar
 import com.bustramnantes.app.presentation.stop.StopDetailEffect
 import com.bustramnantes.app.presentation.stop.StopDetailSheetInner
 import com.bustramnantes.app.presentation.stop.StopDetailViewModel
@@ -529,6 +530,7 @@ fun MapScreen(
         scaffoldState = sheetState,
         snackbarHost = { SnackbarHost(snackbarHostState) },
         sheetPeekHeight = STOP_SHEET_PEEK_HEIGHT,
+        sheetDragHandle = { SheetHandle() },
         sheetContent = {
             // Rendered only while a stop is targeted; the sheet is Hidden otherwise. "Voir sur la
             // carte" is omitted here (showMapAction = false) - you are already on the map.

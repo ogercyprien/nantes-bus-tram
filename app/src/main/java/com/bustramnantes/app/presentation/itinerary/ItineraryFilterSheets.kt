@@ -66,6 +66,7 @@ import com.bustramnantes.app.domain.model.ItineraryFilters
 import com.bustramnantes.app.domain.model.TransportMode
 import com.bustramnantes.app.presentation.common.components.LineBadge
 import com.bustramnantes.app.presentation.common.components.LineBadgeSize
+import com.bustramnantes.app.presentation.common.components.SheetHandle
 
 /**
  * How a [TransportMode] is named and drawn in the filters - the one place a new mode needs a branch
@@ -261,6 +262,7 @@ private fun FilterSheetScaffold(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        dragHandle = { SheetHandle() },
     ) {
         Column(modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 24.dp)) {
             Text(text = title, style = MaterialTheme.typography.titleLarge)

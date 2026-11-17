@@ -165,7 +165,7 @@ fun SettingsScreen(
 
 /**
  * Preference-category label ("Thème"/"Cache"/"Favoris"/"À propos"). Deliberately a
- * distinct look from `search/components/SectionHeader` (which mutes a transient list caption like
+ * distinct look from `common/components/SectionHeader` (which mutes a transient list caption like
  * "Recherches récentes") - these are permanent page-section titles and use the app's primary color
  * to read as a settings-category header rather than a caption.
  */

@@ -26,9 +26,9 @@ import androidx.compose.ui.unit.dp
 import com.bustramnantes.app.domain.model.RecentSearch
 import com.bustramnantes.app.domain.usecase.search.StopSearchResult
 import com.bustramnantes.app.presentation.common.components.EmptyState
+import com.bustramnantes.app.presentation.common.components.SectionHeader
 import com.bustramnantes.app.presentation.search.components.RecentSearchRow
 import com.bustramnantes.app.presentation.search.components.SearchTextField
-import com.bustramnantes.app.presentation.search.components.SectionHeader
 import com.bustramnantes.app.presentation.search.components.StopResultRow
 
 /** How many stops to show for a blank query before the user narrows it (the full catalog is ~1200). */
