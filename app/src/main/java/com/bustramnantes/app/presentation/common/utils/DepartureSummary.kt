@@ -41,6 +41,8 @@ data class BoardTimeLabel(
  *   them when [next] is null).
  * @property followingText "puis 16, 27 min" | "puis 52 min, 00:20" | "puis 23:40, 00:20" | null.
  * @property theoreticalOnly no real-time departure among [next] and [following].
+ * @property nextShortRun where [next] really ends when it is a short run of the direction passed to
+ *   [summarizeDepartures] ([shortRunDestination]): the row says "→ Espace Diderot"; else null.
  */
 data class DepartureSummary(
     val next: BoardTimeLabel?,
@@ -48,6 +50,7 @@ data class DepartureSummary(
     val phantomsBefore: List<String>,
     val followingText: String?,
     val theoreticalOnly: Boolean,
+    val nextShortRun: String? = null,
 )
 
 /** How many departures follow the large one on a row. */
@@ -58,11 +61,15 @@ private const val FOLLOWING_COUNT = 2
  * [DepartureSummary]. Minutes are rounded and clamped at 0 (as [formatDepartureTime]); more than
  * [MAX_MINUTES_SHOWN] minutes away, a time is a clock time. A suspected phantom is never the large
  * time: the tagging rule (`tagSuspectedPhantoms`) is untouched, only where its result is drawn.
+ *
+ * @param directionName the direction the row is named after, to spot a short run
+ *   ([DepartureSummary.nextShortRun]); null = don't.
  */
 fun summarizeDepartures(
     departures: List<Departure>,
     now: Instant,
     zone: TimeZone = NANTES_TIME_ZONE,
+    directionName: String? = null,
 ): DepartureSummary {
     val sorted = departures.sortedBy { it.nextDepartedTime }
     val nextIndex = sorted.indexOfFirst { !it.isSuspectedPhantom }
@@ -88,6 +95,7 @@ fun summarizeDepartures(
         phantomsBefore = phantomsBefore,
         followingText = followingText(following),
         theoreticalOnly = !next.isRealtime && following.none { it.isRealtime },
+        nextShortRun = directionName?.let { sorted[nextIndex].shortRunDestination(it) },
     )
 }
 
@@ -105,6 +113,13 @@ fun boardTimeLabel(departure: Departure, now: Instant, zone: TimeZone = NANTES_T
         isSuspectedPhantom = departure.isSuspectedPhantom,
     )
 }
+
+/**
+ * One departure as plain text with the board's rule: "5 min" up to [MAX_MINUTES_SHOWN] minutes,
+ * else its clock time ("00:20"). For the home widget, which can't lay out the large/small block.
+ */
+fun formatBoardTime(departure: Departure, now: Instant, zone: TimeZone = NANTES_TIME_ZONE): String =
+    boardTimeLabel(departure, now, zone).let { label -> if (label.unit != null) "${label.text} ${label.unit}" else label.text }
 
 /**
  * "puis 16, 27 min" when every time is in minutes ("min" said once), else each time in its own

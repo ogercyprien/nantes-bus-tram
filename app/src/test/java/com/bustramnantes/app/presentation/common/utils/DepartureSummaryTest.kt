@@ -20,7 +20,13 @@ class DepartureSummaryTest {
     /** 23:00 in Nantes. */
     private val now: Instant = LocalDateTime(2026, 11, 25, 23, 0).toInstant(NANTES_TIME_ZONE)
 
-    private fun departure(inMinutes: Int, realtime: Boolean = true, phantom: Boolean = false, extraSeconds: Int = 0) =
+    private fun departure(
+        inMinutes: Int,
+        realtime: Boolean = true,
+        phantom: Boolean = false,
+        extraSeconds: Int = 0,
+        destination: String? = null,
+    ) =
         Departure(
             lineId = "FR_NAOLIB:Line:C1",
             lineNumber = "C1",
@@ -33,6 +39,7 @@ class DepartureSummaryTest {
             nextArrivalTime = now + inMinutes.minutes,
             isRealtime = realtime,
             isSuspectedPhantom = phantom,
+            destinationName = destination,
         )
 
     @Test
@@ -119,5 +126,20 @@ class DepartureSummaryTest {
         val late = summarizeDepartures(listOf(departure(80, realtime = false)), now)
         assertEquals("prochain départ à 00:20, horaire théorique", describeDepartureSummary(late, null, null))
         assertEquals("Ligne C1, aucun passage à venir", describeDepartureSummary(summarizeDepartures(emptyList(), now), "C1", null))
+    }
+
+    @Test
+    fun `a short run of the named direction is reported`() {
+        val short = summarizeDepartures(listOf(departure(5, destination = "Espace Diderot")), now, directionName = "Gare de Chantenay")
+        assertEquals("Espace Diderot", short.nextShortRun)
+        val full = summarizeDepartures(listOf(departure(5, destination = "Gare de Chantenay")), now, directionName = "Gare de Chantenay")
+        assertNull(full.nextShortRun)
+        assertNull(summarizeDepartures(listOf(departure(5, destination = "Espace Diderot")), now).nextShortRun)
+    }
+
+    @Test
+    fun `widget text uses minutes up to an hour, then the clock`() {
+        assertEquals("5 min", formatBoardTime(departure(5), now))
+        assertEquals("00:20", formatBoardTime(departure(80), now))
     }
 }

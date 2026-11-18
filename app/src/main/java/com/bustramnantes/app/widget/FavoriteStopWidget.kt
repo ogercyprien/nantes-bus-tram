@@ -10,6 +10,7 @@ import androidx.glance.ColorFilter
 import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
 import androidx.glance.GlanceTheme
+import androidx.glance.Image
 import androidx.glance.ImageProvider
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
@@ -45,8 +46,9 @@ import com.bustramnantes.app.presentation.common.components.parseHexColor
 import com.bustramnantes.app.presentation.common.utils.END_OF_SERVICE_LABEL
 import com.bustramnantes.app.presentation.common.utils.PHANTOM_DEPARTURE_LABEL
 import com.bustramnantes.app.presentation.common.utils.destinationLabel
-import com.bustramnantes.app.presentation.common.utils.formatDepartureTime
+import com.bustramnantes.app.presentation.common.utils.formatBoardTime
 import dagger.hilt.android.EntryPointAccessors
+import kotlinx.datetime.Clock
 
 /**
  * One Glance widget instance per configured favorite: stop name, a line-badge
@@ -153,6 +155,7 @@ private fun FavoriteStopWidgetContent(
                             style = TextStyle(color = GlanceTheme.colors.onBackground, fontSize = 14.sp),
                         )
                         else -> departures.take(3).forEach { departure ->
+                            val now = Clock.System.now()
                             // Same "→ …" rule as the app's departure rows (short runs only when the
                             // favorite fixes the direction).
                             val destination = departure.destinationLabel(
@@ -164,7 +167,7 @@ private fun FavoriteStopWidgetContent(
                                     // a separate un-struck label (same treatment as DepartureTimeText).
                                     Row {
                                         Text(
-                                            text = formatDepartureTime(departure),
+                                            text = formatBoardTime(departure, now),
                                             maxLines = 1,
                                             style = TextStyle(
                                                 color = GlanceTheme.colors.outline,
@@ -184,8 +187,17 @@ private fun FavoriteStopWidgetContent(
                                         )
                                     }
                                 } else {
+                                    // The app's live dot, static (Glance can't animate it).
+                                    if (departure.isRealtime) {
+                                        Image(
+                                            provider = ImageProvider(R.drawable.widget_live_dot),
+                                            contentDescription = "Temps réel",
+                                            modifier = GlanceModifier.size(8.dp),
+                                        )
+                                        Spacer(modifier = GlanceModifier.width(6.dp))
+                                    }
                                     Text(
-                                        text = formatDepartureTime(departure),
+                                        text = formatBoardTime(departure, now),
                                         maxLines = 1,
                                         style = TextStyle(color = GlanceTheme.colors.onBackground, fontSize = 14.sp),
                                     )
