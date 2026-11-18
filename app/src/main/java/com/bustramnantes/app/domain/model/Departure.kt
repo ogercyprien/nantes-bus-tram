@@ -32,7 +32,7 @@ data class Departure(
     val nextDepartedTime: Instant,
     val nextArrivalTime: Instant,
     /**
-     * The time is a live prediction (the bouncing dot). From SIRI: the trip is listed **and** at most
+     * The time is a live prediction (the green live dot). From SIRI: the trip is listed **and** at most
      * 50 min away (see `BoardComposer`); from GTFS-RT: the trip has a prediction within that horizon.
      */
     val isRealtime: Boolean,

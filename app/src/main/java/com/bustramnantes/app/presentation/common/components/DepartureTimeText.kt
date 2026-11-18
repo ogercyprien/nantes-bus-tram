@@ -28,8 +28,7 @@ import kotlinx.datetime.Instant
 
 /**
  * Renders a single departure as `"3 min (17:43)"`, preceded by a single, unambiguous
- * real-time cue: a small colored dot that gently bounces up and down ([RealtimeDot]) means the time
- * is live (real-time), while a scheduled/theoretical time simply has no dot and is shown in a muted
+ * real-time cue: the green [LiveDot] means the time is live (real-time), while a scheduled/theoretical time simply has no dot and is shown in a muted
  * color. The animation reads as "live" at a glance without needing a legend. A fixed-width leading
  * slot keeps the times left-aligned whether or not the dot is present, so a vertical list stays tidy.
  *
@@ -59,12 +58,11 @@ fun DepartureTimeText(
         // Fixed-width slot so scheduled (dot-less) and real-time rows share the same left margin.
         Box(
             modifier = Modifier
-                .size(width = 8.dp, height = 14.dp)
-                .then(if (isRealtime) Modifier.semantics { contentDescription = "Temps réel" } else Modifier),
+                .size(width = 8.dp, height = 14.dp),
             contentAlignment = Alignment.Center,
         ) {
             if (isRealtime) {
-                RealtimeDot()
+                LiveDot()
             }
         }
         Spacer(Modifier.width(6.dp))
