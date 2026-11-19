@@ -25,6 +25,8 @@ import com.bustramnantes.app.domain.model.Line
 import com.bustramnantes.app.domain.model.TransportMode
 import com.bustramnantes.app.presentation.common.components.AppCard
 import com.bustramnantes.app.presentation.common.components.BadgeSpec
+import com.bustramnantes.app.presentation.common.components.BottomNavigationBar
+import com.bustramnantes.app.presentation.common.navigation.Screen
 import com.bustramnantes.app.presentation.common.components.ChoiceChip
 import com.bustramnantes.app.presentation.common.components.DirectionDepartureRow
 import com.bustramnantes.app.presentation.common.components.IconDiscRow
@@ -111,6 +113,12 @@ class ScreenshotTest {
             subtitle = { LineBadgeStrip(lines = SAMPLE_LINES) },
         )
         IconDiscRow(icon = Icons.Filled.History, title = "12 Avenue Camus", onClick = {}, subtitle = { Text("44000 Nantes") })
+    }
+
+    @Test
+    fun bottomNavigation() = screenshot("bottom-navigation") {
+        androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
+        BottomNavigationBar(currentDestinationRoute = Screen.Itinerary.ROUTE_PATTERN, onTabSelected = {})
     }
 
     /** Renders [content] on the screen's ground in both themes and saves `<name>-light/dark.png`. */

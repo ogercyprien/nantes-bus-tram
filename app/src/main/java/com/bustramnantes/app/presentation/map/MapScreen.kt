@@ -53,6 +53,7 @@ import com.bustramnantes.app.presentation.common.map.MapBubbleLayers
 import com.bustramnantes.app.presentation.common.map.MapBubbles
 import com.bustramnantes.app.presentation.common.map.NaolibMapView
 import com.bustramnantes.app.presentation.common.navigation.Screen
+import com.bustramnantes.app.presentation.common.navigation.openItineraryForm
 import com.bustramnantes.app.presentation.common.theme.maxHeightBelowStatusBar
 import com.bustramnantes.app.presentation.stop.StopDetailEffect
 import com.bustramnantes.app.presentation.stop.StopDetailSheetInner
@@ -460,11 +461,11 @@ fun MapScreen(
         }
     }
 
-    // Stop Detail effects raised from inside the in-screen sheet (e.g. "Départ d'ici" -> Search).
+    // Stop Detail effects raised from inside the in-screen sheet (e.g. "Départ d'ici" -> the Itinéraire tab).
     LaunchedEffect(stopDetailViewModel) {
         stopDetailViewModel.effects.collect { effect ->
             when (effect) {
-                is StopDetailEffect.NavigateToSearch -> navController.navigate(effect.route)
+                is StopDetailEffect.NavigateToItinerary -> navController.openItineraryForm(effect.route)
                 is StopDetailEffect.ShowOnMap -> Unit // Already on the map; the action is hidden here.
                 // "Où monter": the sheet down to its peek and the camera on that direction's quay.
                 is StopDetailEffect.LocateOnMap -> {

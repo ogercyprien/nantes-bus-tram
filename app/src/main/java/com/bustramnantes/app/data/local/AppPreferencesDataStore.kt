@@ -53,25 +53,14 @@ class AppPreferencesDataStore @Inject constructor(
     }
 
     /**
-     * Route of the bottom-nav tab ("home" | "search" | "map") last active when the app was
-     * backgrounded/closed. Defaults to [DEFAULT_LAST_ACTIVE_TAB] (`"search"`, matching
-     * `Screen.Search.BASE_ROUTE` in `presentation.common.navigation` - not imported here to keep
-     * this data-layer class decoupled from the presentation layer), the "Recherche
-     * on first launch" default before any tab has ever been recorded.
+     * Name of the bottom-nav tab ("home" | "itinerary" | "map") last active when the app was
+     * backgrounded/closed. Defaults to [DEFAULT_LAST_ACTIVE_TAB] (`"home"`, `TabNames.HOME` in
+     * `presentation.common.navigation` - not imported here to keep this data-layer class decoupled
+     * from the presentation layer) before any tab has ever been recorded. Versions with four tabs
+     * stored "nearby" and "search": `resolveStartTab` maps them to Accueil.
      */
     val lastActiveTab: Flow<String> = dataStore.data.map { prefs ->
         prefs[LAST_ACTIVE_TAB_KEY] ?: DEFAULT_LAST_ACTIVE_TAB
-    }
-
-    /**
-     * `true` once [setLastActiveTab] has ever been called - i.e. this is *not* the very first
-     * app launch. Distinguishes "never recorded" from "explicitly recorded as the default value",
-     * which [lastActiveTab] alone cannot: the
-     * Recherche-by-default/Accueil-once-a-favorite-exists rule only applies on a genuine first launch, while
-     * every subsequent launch always restores [lastActiveTab] verbatim regardless of favorites.
-     */
-    val hasStoredLastActiveTab: Flow<Boolean> = dataStore.data.map { prefs ->
-        prefs.contains(LAST_ACTIVE_TAB_KEY)
     }
 
     suspend fun setLastActiveTab(route: String) {
@@ -109,7 +98,7 @@ class AppPreferencesDataStore @Inject constructor(
         val LAST_ACTIVE_TAB_KEY = stringPreferencesKey("last_active_tab")
         val LOCATION_WELCOME_SEEN_KEY = booleanPreferencesKey("location_welcome_seen")
 
-        /** Kept in sync with `Screen.Search.BASE_ROUTE` (fixed navigation contract). */
-        const val DEFAULT_LAST_ACTIVE_TAB = "search"
+        /** Kept in sync with `TabNames.HOME` (fixed navigation contract). */
+        const val DEFAULT_LAST_ACTIVE_TAB = "home"
     }
 }

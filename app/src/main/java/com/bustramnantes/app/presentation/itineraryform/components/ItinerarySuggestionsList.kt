@@ -1,4 +1,4 @@
-package com.bustramnantes.app.presentation.search.components
+package com.bustramnantes.app.presentation.itineraryform.components
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -26,7 +26,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.bustramnantes.app.domain.model.AddressResult
 import com.bustramnantes.app.domain.model.Stop
-import com.bustramnantes.app.presentation.search.ItineraryFieldUiState
+import com.bustramnantes.app.presentation.itineraryform.ItineraryFieldUiState
 
 /**
  * Inline stop + address suggestion list shown below whichever Départ/Arrivée field is currently

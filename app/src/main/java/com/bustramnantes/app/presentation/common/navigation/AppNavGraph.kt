@@ -16,9 +16,9 @@ import com.bustramnantes.app.presentation.disruptions.DisruptionsScreen
 import com.bustramnantes.app.presentation.home.HomeScreen
 import com.bustramnantes.app.presentation.itinerary.ItineraryResultsScreen
 import com.bustramnantes.app.presentation.map.MapScreen
-import com.bustramnantes.app.presentation.nearby.NearbyStopsScreen
+import com.bustramnantes.app.presentation.itineraryform.ItineraryFormScreen
+import com.bustramnantes.app.presentation.itineraryform.ItineraryFormViewModel
 import com.bustramnantes.app.presentation.search.SearchScreen
-import com.bustramnantes.app.presentation.search.SearchViewModel
 import com.bustramnantes.app.presentation.settings.SettingsScreen
 import com.bustramnantes.app.presentation.stop.StopDetailBottomSheet
 import com.bustramnantes.app.presentation.timetable.TimetableScreen
@@ -28,9 +28,8 @@ import com.bustramnantes.app.presentation.timetable.TimetableScreen
  * real screen composable at every destination, including the `stop_detail` modal-sheet-over-dialog
  * overlay reachable from any tab.
  *
- * @param startDestination one of the [Screen] route constants - the caller (integration agent)
- * decides between [Screen.Home] and [Screen.Search] based on whether any favorite exists and the
- * last-active-tab preference.
+ * @param startDestination the route of one of the three tabs, from the last-active-tab preference
+ * ([resolveStartTab]); Accueil on first launch.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -46,9 +45,7 @@ fun AppNavGraph(
     ) {
         composable(Screen.Home.route) {
             HomeScreen(
-                onNavigateToSearch = {
-                    navController.navigateToTab(Screen.Search.createRoute(prefillMode = SearchPrefillMode.STOP))
-                },
+                onNavigateToSearch = { navController.openSearch() },
                 onNavigateToStopDetail = { stopId, lineId, direction, editFavoriteId ->
                     navController.navigate(
                         Screen.StopDetail.createRoute(stopId, lineId, direction, editFavoriteId = editFavoriteId),
@@ -63,42 +60,49 @@ fun AppNavGraph(
             )
         }
 
-        composable(Screen.Nearby.route) {
-            NearbyStopsScreen(
-                // Same handoff as a Search result row: open the shared Stop Detail sheet for the stop.
-                onNavigateToStopDetail = { stopId ->
-                    navController.navigate(Screen.StopDetail.createRoute(stopId))
-                },
-            )
-        }
-
-        composable(Screen.Search.ROUTE_PATTERN, arguments = Screen.Search.arguments) { entry ->
-            // Same entry-scoped instance SearchScreen would get on its own; hoisted so the itinerary
-            // results' time shifts (left on this entry's SavedStateHandle, see
-            // Screen.Search.ITINERARY_TIME_MODE_RESULT_KEY) can be applied to the form on return.
-            val searchViewModel: SearchViewModel = hiltViewModel()
+        composable(Screen.Itinerary.ROUTE_PATTERN, arguments = Screen.Itinerary.arguments) { entry ->
+            // Same entry-scoped instance ItineraryFormScreen would get on its own; hoisted so the
+            // itinerary results' time shifts and swaps (left on this entry's SavedStateHandle, see
+            // Screen.Itinerary.ITINERARY_TIME_MODE_RESULT_KEY) can be applied to the form on return.
+            val formViewModel: ItineraryFormViewModel = hiltViewModel()
             val handle = entry.savedStateHandle
-            val shiftedAt by handle.getStateFlow<String?>(Screen.Search.ITINERARY_DEPARTURE_AT_RESULT_KEY, null)
+            val shiftedAt by handle.getStateFlow<String?>(Screen.Itinerary.ITINERARY_DEPARTURE_AT_RESULT_KEY, null)
                 .collectAsStateWithLifecycle()
             LaunchedEffect(shiftedAt) {
                 val departureAt = shiftedAt ?: return@LaunchedEffect
-                searchViewModel.onItineraryTimeShiftedInResults(
+                formViewModel.onItineraryTimeShiftedInResults(
                     timeMode = Screen.ItineraryResults.parseTimeMode(
-                        handle.get<String>(Screen.Search.ITINERARY_TIME_MODE_RESULT_KEY),
+                        handle.get<String>(Screen.Itinerary.ITINERARY_TIME_MODE_RESULT_KEY),
                     ),
                     departureAt = departureAt,
                 )
-                handle.remove<String>(Screen.Search.ITINERARY_TIME_MODE_RESULT_KEY)
-                handle.remove<String>(Screen.Search.ITINERARY_DEPARTURE_AT_RESULT_KEY)
+                handle.remove<String>(Screen.Itinerary.ITINERARY_TIME_MODE_RESULT_KEY)
+                handle.remove<String>(Screen.Itinerary.ITINERARY_DEPARTURE_AT_RESULT_KEY)
             }
-            val swapped by handle.getStateFlow<Boolean?>(Screen.Search.ITINERARY_SWAPPED_RESULT_KEY, null)
+            val swapped by handle.getStateFlow<Boolean?>(Screen.Itinerary.ITINERARY_SWAPPED_RESULT_KEY, null)
                 .collectAsStateWithLifecycle()
             LaunchedEffect(swapped) {
                 val swap = swapped ?: return@LaunchedEffect
-                if (swap) searchViewModel.onSwapItineraryFields()
-                handle.remove<Boolean>(Screen.Search.ITINERARY_SWAPPED_RESULT_KEY)
+                if (swap) formViewModel.onSwapItineraryFields()
+                handle.remove<Boolean>(Screen.Itinerary.ITINERARY_SWAPPED_RESULT_KEY)
             }
-            SearchScreen(onNavigate = navController::navigate, viewModel = searchViewModel)
+            ItineraryFormScreen(onNavigate = navController::navigate, viewModel = formViewModel)
+        }
+
+        composable(Screen.Search.ROUTE_PATTERN, arguments = Screen.Search.arguments) {
+            SearchScreen(
+                onBack = { navController.popBackStack() },
+                // Opened from Plan: the stop is selected on the map (its own sheet); from anywhere
+                // else: the Stop Detail sheet over the search, so Back returns to the results.
+                onStopChosen = { stopId ->
+                    if (navController.previousBackStackEntry?.destination?.route == Screen.Map.route) {
+                        navController.showStopOnMap(stopId)
+                    } else {
+                        navController.navigate(Screen.StopDetail.createRoute(stopId))
+                    }
+                },
+                onNavigate = navController::navigate,
+            )
         }
 
         composable(Screen.Map.route) {
@@ -122,7 +126,7 @@ fun AppNavGraph(
             dialogProperties = DialogProperties(usePlatformDefaultWidth = false),
         ) { entry ->
             StopDetailBottomSheet(
-                onNavigateToSearch = { route -> navController.navigate(route) },
+                onNavigateToItinerary = { route -> navController.openItineraryForm(route) },
                 onShowOnMap = { stopId, _ -> navController.showStopOnMap(stopId) },
                 onOpenTimetable = { effect ->
                     navController.navigate(
@@ -149,19 +153,19 @@ fun AppNavGraph(
                     navController.navigate(Screen.StopDetail.createRoute(stopId))
                 },
                 onOpenTimetable = { route -> navController.navigate(route) },
-                // In-place "Arriver plus tôt / plus tard": hand the new time back to the Search entry
-                // underneath (consumed when it resumes - see the Search destination above).
+                // In-place "Arriver plus tôt / plus tard": hand the new time back to the Itinerary
+                // entry underneath (consumed when it resumes - see the Itinerary destination above).
                 onSearchTimeShifted = { timeMode, departureAt ->
                     navController.previousBackStackEntry?.savedStateHandle?.let { handle ->
-                        handle[Screen.Search.ITINERARY_TIME_MODE_RESULT_KEY] = timeMode.name
-                        handle[Screen.Search.ITINERARY_DEPARTURE_AT_RESULT_KEY] = departureAt
+                        handle[Screen.Itinerary.ITINERARY_TIME_MODE_RESULT_KEY] = timeMode.name
+                        handle[Screen.Itinerary.ITINERARY_DEPARTURE_AT_RESULT_KEY] = departureAt
                     }
                 },
                 // In-place swap: the form underneath swaps too (two swaps cancel out).
                 onEndpointsSwapped = {
                     navController.previousBackStackEntry?.savedStateHandle?.let { handle ->
-                        handle[Screen.Search.ITINERARY_SWAPPED_RESULT_KEY] =
-                            handle.get<Boolean>(Screen.Search.ITINERARY_SWAPPED_RESULT_KEY) != true
+                        handle[Screen.Itinerary.ITINERARY_SWAPPED_RESULT_KEY] =
+                            handle.get<Boolean>(Screen.Itinerary.ITINERARY_SWAPPED_RESULT_KEY) != true
                     }
                 },
             )

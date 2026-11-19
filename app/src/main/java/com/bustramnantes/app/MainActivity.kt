@@ -28,13 +28,14 @@ import androidx.navigation.NavController
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.bustramnantes.app.data.local.AppPreferencesDataStore
-import com.bustramnantes.app.domain.repository.FavoriteRepository
 import com.bustramnantes.app.domain.repository.RealtimeBoardRepository
 import com.bustramnantes.app.presentation.common.components.BottomNavigationBar
 import com.bustramnantes.app.presentation.common.components.WelcomeLocationDialog
 import com.bustramnantes.app.presentation.common.navigation.AppNavGraph
 import com.bustramnantes.app.presentation.common.navigation.Screen
 import com.bustramnantes.app.presentation.common.navigation.navigateToTab
+import com.bustramnantes.app.presentation.common.navigation.resolveStartTab
+import com.bustramnantes.app.presentation.common.navigation.tabNameOf
 import com.bustramnantes.app.presentation.common.theme.BusEtTramTheme
 import com.bustramnantes.app.presentation.common.theme.ThemeMode
 import com.bustramnantes.app.widget.WidgetDeepLink
@@ -46,9 +47,7 @@ import kotlinx.coroutines.launch
 /**
  * Single-activity host for all Compose destinations.
  *
- * Resolves the launch tab ("Recherche on first launch; once at least one favorite
- * exists, Accueil becomes the launch tab; the app always restores the last active tab on
- * subsequent opens"), applies the persisted [ThemeMode], hosts the [BottomNavigationBar] alongside
+ * Resolves the launch tab (Accueil on first launch, then always the last active tab), applies the persisted [ThemeMode], hosts the [BottomNavigationBar] alongside
  * [AppNavGraph], and forwards a widget tap's deep-link extras ([WidgetDeepLink]) to the Stop Detail
  * route once the nav graph exists.
  */
@@ -57,9 +56,6 @@ class MainActivity : ComponentActivity() {
 
     @Inject
     lateinit var appPreferencesDataStore: AppPreferencesDataStore
-
-    @Inject
-    lateinit var favoriteRepository: FavoriteRepository
 
     @Inject
     lateinit var realtimeBoards: RealtimeBoardRepository
@@ -83,7 +79,6 @@ class MainActivity : ComponentActivity() {
             BusEtTramTheme(themeMode = themeMode, dynamicColor = dynamicColor) {
                 BusEtTramApp(
                     appPreferencesDataStore = appPreferencesDataStore,
-                    favoriteRepository = favoriteRepository,
                     pendingDeepLinkIntent = pendingDeepLinkIntent,
                     onDeepLinkConsumed = { pendingDeepLinkIntent = null },
                 )
@@ -117,36 +112,16 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun BusEtTramApp(
     appPreferencesDataStore: AppPreferencesDataStore,
-    favoriteRepository: FavoriteRepository,
     pendingDeepLinkIntent: Intent?,
     onDeepLinkConsumed: () -> Unit,
 ) {
     var startDestination by remember { mutableStateOf<String?>(null) }
 
-    // Resolved exactly once per process, before the nav graph is ever composed. Note
-    // Screen.Home.route/Screen.Map.route/Screen.Search.createRoute() are exactly "home"/"map"/
-    // "search" (Screen.Search.createRoute() with no args returns its BASE_ROUTE), matching the
-    // literal tab names AppPreferencesDataStore.setLastActiveTab expects.
+    // Resolved exactly once per process, before the nav graph is ever composed: the last active
+    // tab, or Accueil on a first launch (its empty state invites to add favourites). Names of the
+    // tabs of earlier versions ("nearby", "search") land on Accueil too (resolveStartTab).
     LaunchedEffect(Unit) {
-        val hasStoredTab = appPreferencesDataStore.hasStoredLastActiveTab.first()
-        val resolved = if (hasStoredTab) {
-            when (appPreferencesDataStore.lastActiveTab.first()) {
-                "home" -> Screen.Home.route
-                "nearby" -> Screen.Nearby.route
-                "map" -> Screen.Map.route
-                else -> Screen.Search.createRoute()
-            }
-        } else {
-            // Genuine first launch: record the decision immediately rather than relying on the
-            // destination-changed listener below to observe this very first destination (whose
-            // firing order relative to this effect isn't guaranteed) - otherwise a second launch
-            // before the user ever manually switches tabs would re-run this same defaulting logic.
-            val hasFavorites = favoriteRepository.observeFavorites().first().isNotEmpty()
-            val default = if (hasFavorites) Screen.Home.route else Screen.Search.createRoute()
-            appPreferencesDataStore.setLastActiveTab(default)
-            default
-        }
-        startDestination = resolved
+        startDestination = resolveStartTab(appPreferencesDataStore.lastActiveTab.first())
     }
 
     val resolvedStartDestination = startDestination ?: return
@@ -178,17 +153,11 @@ private fun BusEtTramApp(
     val showWelcome = !hasSeenLocationWelcome && !locationAlreadyGranted && !welcomeChoiceMade
 
     // Persist the active tab ("always restores the last active tab") whenever
-    // navigation lands on one of the 3 bottom-nav destinations. Settings/StopDetail/Itinerary
+    // navigation lands on one of the 3 bottom-nav destinations. Search/Settings/StopDetail/Itinerary
     // results are not tabs and intentionally don't update this.
     DisposableEffect(navController) {
         val listener = NavController.OnDestinationChangedListener { _, destination, _ ->
-            val tabRoute = when (destination.route) {
-                Screen.Home.route -> "home"
-                Screen.Nearby.route -> "nearby"
-                Screen.Search.ROUTE_PATTERN -> "search"
-                Screen.Map.route -> "map"
-                else -> null
-            }
+            val tabRoute = tabNameOf(destination.route)
             if (tabRoute != null) {
                 coroutineScope.launch { appPreferencesDataStore.setLastActiveTab(tabRoute) }
             }
@@ -213,10 +182,7 @@ private fun BusEtTramApp(
 
     val currentBackStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = currentBackStackEntry?.destination?.route
-    val showBottomBar = currentRoute == Screen.Home.route ||
-        currentRoute == Screen.Nearby.route ||
-        currentRoute == Screen.Search.ROUTE_PATTERN ||
-        currentRoute == Screen.Map.route
+    val showBottomBar = tabNameOf(currentRoute) != null
 
     // No insets here: each screen pads itself (its TopAppBar takes the status bar, the Plan tab's map
     // draws under it). The bottom bar takes the navigation bar; the padding it leaves is consumed so

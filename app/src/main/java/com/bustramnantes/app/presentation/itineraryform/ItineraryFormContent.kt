@@ -1,4 +1,4 @@
-package com.bustramnantes.app.presentation.search
+package com.bustramnantes.app.presentation.itineraryform
 
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -28,17 +28,17 @@ import com.bustramnantes.app.domain.model.AddressResult
 import com.bustramnantes.app.domain.model.Stop
 import com.bustramnantes.app.presentation.common.navigation.SearchPrefillTarget
 import com.bustramnantes.app.presentation.search.components.DepartureTimePickerDialog
-import com.bustramnantes.app.presentation.search.components.ItineraryFieldTextField
-import com.bustramnantes.app.presentation.search.components.ItinerarySuggestionsList
+import com.bustramnantes.app.presentation.itineraryform.components.ItineraryFieldTextField
+import com.bustramnantes.app.presentation.itineraryform.components.ItinerarySuggestionsList
 import kotlinx.datetime.LocalDateTime
 
 /**
- * Itinéraire segment: Départ/Arrivée fields, swap button, travel-time chooser (maintenant /
+ * The itinerary form: Départ/Arrivée fields, swap button, travel-time chooser (maintenant /
  * partir à / arriver à), and the "Chercher" CTA that hands off to the itinerary_results route.
  */
 @Composable
-fun ItineraryModeContent(
-    uiState: SearchUiState,
+fun ItineraryFormContent(
+    uiState: ItineraryFormUiState,
     onQueryChange: (SearchPrefillTarget, String) -> Unit,
     onFocusChanged: (SearchPrefillTarget, Boolean) -> Unit,
     onStopSelected: (SearchPrefillTarget, Stop) -> Unit,

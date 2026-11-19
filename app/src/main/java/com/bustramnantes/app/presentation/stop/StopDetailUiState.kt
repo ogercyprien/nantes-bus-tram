@@ -181,7 +181,8 @@ sealed interface StopDetailEvent {
 
 /** One-shot side effects, delivered via SharedFlow. */
 sealed interface StopDetailEffect {
-    data class NavigateToSearch(val route: String) : StopDetailEffect
+    /** "Départ d'ici" / "Arrivée ici": open the Itinéraire tab on [route] (a `Screen.Itinerary` route). */
+    data class NavigateToItinerary(val route: String) : StopDetailEffect
     /** A snackbar; with [actionLabel], tapping it sends [action] back to the ViewModel. */
     data class ShowMessage(
         val message: String,

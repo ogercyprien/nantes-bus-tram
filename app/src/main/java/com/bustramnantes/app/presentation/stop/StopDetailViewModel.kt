@@ -30,7 +30,6 @@ import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 import com.bustramnantes.app.presentation.common.navigation.Screen
-import com.bustramnantes.app.presentation.common.navigation.SearchPrefillMode
 import com.bustramnantes.app.presentation.common.navigation.SearchPrefillTarget
 import com.bustramnantes.app.presentation.common.utils.toUserMessage
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -490,15 +489,14 @@ class StopDetailViewModel @Inject constructor(
 
     private fun emitPlanEffect(target: SearchPrefillTarget) {
         val state = uiState.value
-        val route = Screen.Search.createRoute(
-            prefillMode = SearchPrefillMode.ITINERARY,
+        val route = Screen.Itinerary.createRoute(
             prefillStopId = state.stop?.id,
             prefillLabel = state.displayName,
             prefillLat = state.displayLat,
             prefillLon = state.displayLon,
             prefillTarget = target,
         )
-        viewModelScope.launch { _effects.emit(StopDetailEffect.NavigateToSearch(route)) }
+        viewModelScope.launch { _effects.emit(StopDetailEffect.NavigateToItinerary(route)) }
     }
 
     private companion object {

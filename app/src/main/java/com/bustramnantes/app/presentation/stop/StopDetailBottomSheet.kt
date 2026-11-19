@@ -94,7 +94,7 @@ private const val STOP_DETAIL_MIN_HEIGHT_FRACTION = 0.9f
  * ```
  * dialog(route = Screen.StopDetail.ROUTE_PATTERN, arguments = Screen.StopDetail.arguments, …) {
  *     StopDetailBottomSheet(
- *         onNavigateToSearch = { route -> navController.navigate(route) },
+ *         onNavigateToItinerary = { route -> navController.openItineraryForm(route) },
  *         onDismiss = { navController.popBackStack() },
  *     )
  * }
@@ -111,7 +111,7 @@ private const val STOP_DETAIL_MIN_HEIGHT_FRACTION = 0.9f
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun StopDetailBottomSheet(
-    onNavigateToSearch: (String) -> Unit,
+    onNavigateToItinerary: (String) -> Unit,
     onShowOnMap: (stopId: String, stopName: String) -> Unit,
     onOpenTimetable: (StopDetailEffect.OpenTimetable) -> Unit,
     onDismiss: () -> Unit,
@@ -131,7 +131,7 @@ fun StopDetailBottomSheet(
     LaunchedEffect(viewModel) {
         viewModel.effects.collect { effect ->
             when (effect) {
-                is StopDetailEffect.NavigateToSearch -> onNavigateToSearch(effect.route)
+                is StopDetailEffect.NavigateToItinerary -> onNavigateToItinerary(effect.route)
                 is StopDetailEffect.ShowOnMap -> onShowOnMap(effect.stopId, effect.stopName)
                 is StopDetailEffect.OpenTimetable -> onOpenTimetable(effect)
                 is StopDetailEffect.LocateOnMap -> Unit // Only the Plan tab's sheet offers it.

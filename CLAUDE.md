@@ -194,9 +194,9 @@ timetable. Real time = SIRI + GTFS-RT only. Since 2026-11 not even the plan-app 
   `PlanItineraryUseCase.stream` emits the timetable journeys first (`realtimeCheckPending`, the results
   screen shows a spinner + "Vérification des données temps réel…") and then the checked plan, which
   replaces them in place (an open journey stays open when its trips are still in the list). A search
-  with no leg ≤ 60 min ahead emits once. Two latency helpers: the Search form registers the Départ's
+  with no leg ≤ 60 min ahead emits once. Two latency helpers: the itinerary form registers the Départ's
   stop (or the stops ≤ 700 m of an address) with the SIRI scheduler as soon as it's set, for up to
-  3 min, when leaving now / within the hour (`SearchViewModel.prefetchDepartureBoards`); and
+  3 min, when leaving now / within the hour (`ItineraryFormViewModel.prefetchDepartureBoards`); and
   `TransitNetworkRepository` warms the walking graph, quay attachments and router 2 s after startup
   and after each new network.
 - Validation vs the official planner (`LiveLocalVsPlanAppItineraryTest`, 2 × 40 random address trips,
@@ -233,11 +233,11 @@ timetable. Real time = SIRI + GTFS-RT only. Since 2026-11 not even the plan-app 
 - Date picker / "plus tôt·plus tard" capped at `min(today+90 d, installed feed's last day)`.
 - **Results chips row** (scrolls sideways, pinned above every list state): the searched time (opens
   `DepartureTimePickerDialog` in place: `ChangeTime` -> same keys as the route args, handed back to
-  the Search form like a shift; "maintenant" is sent with an empty `departureAt`), "Tri" (menu,
+  the itinerary form like a shift; "maintenant" is sent with an empty `departureAt`), "Tri" (menu,
   display only: `ItinerarySort` Heure de départ / Plus rapide / Moins de correspondances / Moins de
   marche), "Modes", "Lignes", "Options". Top bar: swap button (`SwapEndpoints`: endpoints rewritten
-  under the route-arg keys, re-planned, the Search form swaps too via
-  `Screen.Search.ITINERARY_SWAPPED_RESULT_KEY`, toggled so two swaps cancel out). Under the chips,
+  under the route-arg keys, re-planned, the itinerary form swaps too via
+  `Screen.Itinerary.ITINERARY_SWAPPED_RESULT_KEY`, toggled so two swaps cancel out). Under the chips,
   **"Filtres actifs"**: one removable chip per restriction (`activeFilterChips`, pure).
 - **Mode / line filters** ("Modes" / "Lignes" / "Options" sheets of checkboxes applied by "Voir les
   résultats", "Réinitialiser" allows everything):
@@ -393,10 +393,22 @@ changing a rule, and keep it in step with the code.**
 - Search rows resolve line badges by **short name** (`linkedLines` holds short names).
 
 ## Navigation
-- 3 bottom-nav tabs (`BottomNavTab`): Favoris (`home`), Recherche (`search`), Plan (`map`).
+- 3 bottom-nav tabs (`BottomNavTab`): Accueil (`home`), Itinéraire (`Screen.Itinerary`, the form,
+  `presentation/itineraryform/`, `ItineraryFormViewModel`), Plan (`map`). The last tab is persisted
+  as `"home" / "itinerary" / "map"` (`tabNameOf`); `resolveStartTab` maps the old `"nearby"` /
+  `"search"` (and a first launch) to Accueil.
+- **Search is not a tab**: `Screen.Search` (`search?query=&pick=`) is a full-screen destination
+  opened on top of Accueil or Plan (`NavController.openSearch`); Back returns there. A stop chosen in
+  a search opened from Plan is selected on the map (`showStopOnMap`), from elsewhere it opens the
+  Stop Detail dialog. `pick` = `DEPART | ARRIVE` is the pick mode for the itinerary form.
+- A stop sheet's "Départ d'ici" / "Arrivée ici" (`StopDetailEffect.NavigateToItinerary`) build a
+  `Screen.Itinerary.createRoute(prefill…)` and land on the Itinéraire tab through
+  `openItineraryForm` (pops to the start destination, always a fresh entry so the prefill applies).
+  The results hand time shifts and swaps back on the Itinerary entry's `SavedStateHandle`
+  (`Screen.Itinerary.ITINERARY_*_RESULT_KEY`, consumed in `AppNavGraph`).
 - `NavController.navigateToTab` uses `popUpTo(start)` + `launchSingleTop` and **deliberately no
-  saveState/restoreState** — with a single graph, cross-tab detours (map→stop detail→"partir d'ici"
-  →search) stack on the active tab and `restoreState` would revive them, making a tab tap look dead.
+  saveState/restoreState** — with a single graph, cross-tab detours (map→search→stop detail)
+  stack on the active tab and `restoreState` would revive them, making a tab tap look dead.
 - **Two hosts for the Stop Detail sheet, one shared body** (`StopDetailSheetInner` in
   `StopDetailBottomSheet.kt`, `showMapAction` flag):
   - **Off the map** (Home/Search/Itinerary): a `dialog(...)` destination hosting a `ModalBottomSheet`
@@ -506,8 +518,8 @@ unified search (stops/addresses/itinerary); stop detail with all lines/direction
 paths from OSM, side-by-side lanes for shared paths); favorites (stop / stop+line /
 stop+line+direction) with per-departure line badges; home widget (one awaited SIRI request per refresh
 for all widgets); **on-device itinerary planning** (Maintenant / Partir à / Arriver à, "Arriver plus tôt
-/ plus tard" ±15 min via `domain/util/shiftItineraryTime`, handed back to the Search form through the
-Search entry's `SavedStateHandle`); journey share menu (calendar via `ACTION_INSERT`, text, full-height
+/ plus tard" ±15 min via `domain/util/shiftItineraryTime`, handed back to the itinerary form through the
+Itinerary entry's `SavedStateHandle`); journey share menu (calendar via `ACTION_INSERT`, text, full-height
 PNG through the `${applicationId}.fileprovider`; texts from `JourneyShareText.kt`). TER and tram-train between the métropole's stations (timetable only). Suspected phantom
 departures are flagged everywhere and near-term itineraries avoid them. Disruption notices (GTFS-RT
 Alerts) on stops, favorites, itineraries and a "Perturbations" screen.

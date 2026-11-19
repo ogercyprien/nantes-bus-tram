@@ -14,14 +14,15 @@ import kotlinx.datetime.LocalDate
  *
  * Two kinds of route string are exposed per destination:
  *  - `ROUTE_PATTERN` (or the plain `route` for arg-less screens): the templated pattern registered
- *    with `NavHost`/`composable(route = …)`, e.g. `"search?prefillMode={prefillMode}&…"`.
+ *    with `NavHost`/`composable(route = …)`, e.g. `"search?query={query}&pick={pick}"`.
  *  - `createRoute(...)`: builds the *concrete* string passed to `navController.navigate(...)`,
- *    e.g. `"search?prefillMode=STOP"` (only the args actually supplied are included).
+ *    e.g. `"search?query=Commerce"` (only the args actually supplied are included).
  */
 // Route patterns are declared at file scope (not as members of their own `data object`) because a
 // sealed subtype's supertype constructor call is evaluated before its own body, so it cannot
 // reference a `const val` declared inside that same object.
-private const val SEARCH_ROUTE_PATTERN = "search?prefillMode={prefillMode}&prefillStopId={prefillStopId}" +
+private const val SEARCH_ROUTE_PATTERN = "search?query={query}&pick={pick}"
+private const val ITINERARY_ROUTE_PATTERN = "itinerary?prefillStopId={prefillStopId}" +
     "&prefillLabel={prefillLabel}&prefillLat={prefillLat}&prefillLon={prefillLon}" +
     "&prefillTarget={prefillTarget}"
 private const val STOP_DETAIL_ROUTE_PATTERN = "stop_detail/{stopId}?lineId={lineId}&direction={direction}" +
@@ -38,16 +39,47 @@ sealed class Screen(val route: String) {
     /** Bottom-nav tab - Home dashboard. */
     data object Home : Screen("home")
 
-    /** Bottom-nav tab - stops closest to the user's current location ("À proximité"). */
-    data object Nearby : Screen("nearby")
-
-    /** Bottom-nav tab - unified Search. */
+    /**
+     * Full-screen search (stops, addresses), no longer a tab: opened from the search field of
+     * Accueil and of Plan ([openSearch]). `query` prefills the field; `pick` is `null` to open the
+     * chosen result, or [SearchPrefillTarget] `DEPART` / `ARRIVE` to hand the chosen place back to
+     * the itinerary form instead (pick mode).
+     */
     data object Search : Screen(SEARCH_ROUTE_PATTERN) {
         const val BASE_ROUTE = "search"
         const val ROUTE_PATTERN = SEARCH_ROUTE_PATTERN
 
         val arguments: List<NamedNavArgument> = listOf(
-            navArgument("prefillMode") { type = NavType.StringType; nullable = true; defaultValue = null },
+            navArgument("query") { type = NavType.StringType; nullable = true; defaultValue = null },
+            navArgument("pick") { type = NavType.StringType; nullable = true; defaultValue = null },
+        )
+
+        /** Builds a concrete navigate() route; omitted params are left out of the query string. */
+        fun createRoute(query: String? = null, pick: SearchPrefillTarget? = null): String {
+            val params = buildList {
+                query?.let { add("query" to it) }
+                pick?.let { add("pick" to it.name) }
+            }
+            if (params.isEmpty()) return BASE_ROUTE
+            return "$BASE_ROUTE?" + params.joinToString("&") { (key, value) -> "$key=${Uri.encode(value)}" }
+        }
+
+        fun queryFrom(entry: NavBackStackEntry): String? = entry.arguments?.getString("query")
+
+        fun pickFrom(entry: NavBackStackEntry): SearchPrefillTarget? =
+            entry.arguments?.getString("pick")?.let { runCatching { SearchPrefillTarget.valueOf(it) }.getOrNull() }
+    }
+
+    /**
+     * Bottom-nav tab - the itinerary form. The prefill args come from a stop sheet's "Départ
+     * d'ici" / "Arrivée ici": the [SearchPrefillTarget] field is set to that stop (or, without a
+     * stop id, to that position as a free address).
+     */
+    data object Itinerary : Screen(ITINERARY_ROUTE_PATTERN) {
+        const val BASE_ROUTE = "itinerary"
+        const val ROUTE_PATTERN = ITINERARY_ROUTE_PATTERN
+
+        val arguments: List<NamedNavArgument> = listOf(
             navArgument("prefillStopId") { type = NavType.StringType; nullable = true; defaultValue = null },
             navArgument("prefillLabel") { type = NavType.StringType; nullable = true; defaultValue = null },
             navArgument("prefillLat") { type = NavType.StringType; nullable = true; defaultValue = null },
@@ -57,7 +89,6 @@ sealed class Screen(val route: String) {
 
         /** Builds a concrete navigate() route. All params are optional; omitted ones are left out of the query string. */
         fun createRoute(
-            prefillMode: SearchPrefillMode? = null,
             prefillStopId: String? = null,
             prefillLabel: String? = null,
             prefillLat: Double? = null,
@@ -65,7 +96,6 @@ sealed class Screen(val route: String) {
             prefillTarget: SearchPrefillTarget? = null,
         ): String {
             val params = buildList {
-                prefillMode?.let { add("prefillMode" to it.name) }
                 prefillStopId?.let { add("prefillStopId" to it) }
                 prefillLabel?.let { add("prefillLabel" to it) }
                 prefillLat?.let { add("prefillLat" to it.toString()) }
@@ -77,25 +107,11 @@ sealed class Screen(val route: String) {
             return "$BASE_ROUTE?$query"
         }
 
-        fun prefillModeFrom(entry: NavBackStackEntry): SearchPrefillMode? =
-            entry.arguments?.getString("prefillMode")?.let { runCatching { SearchPrefillMode.valueOf(it) }.getOrNull() }
-
-        fun prefillStopIdFrom(entry: NavBackStackEntry): String? = entry.arguments?.getString("prefillStopId")
-
-        fun prefillLabelFrom(entry: NavBackStackEntry): String? = entry.arguments?.getString("prefillLabel")
-
-        fun prefillLatFrom(entry: NavBackStackEntry): Double? = entry.arguments?.getString("prefillLat")?.toDoubleOrNull()
-
-        fun prefillLonFrom(entry: NavBackStackEntry): Double? = entry.arguments?.getString("prefillLon")?.toDoubleOrNull()
-
-        fun prefillTargetFrom(entry: NavBackStackEntry): SearchPrefillTarget? =
-            entry.arguments?.getString("prefillTarget")?.let { runCatching { SearchPrefillTarget.valueOf(it) }.getOrNull() }
-
         /**
-         * Result keys on the Search back-stack entry's [androidx.lifecycle.SavedStateHandle]: when
+         * Result keys on the Itinerary back-stack entry's [androidx.lifecycle.SavedStateHandle]: when
          * the itinerary results screen shifts the searched time in place ("Arriver plus tôt / plus
          * tard"), it writes the new [ItineraryTimeMode] name and ISO-8601 `LocalDateTime` here (same
-         * encodings as [ItineraryResults]' `timeMode`/`departureAt` args). The Search destination
+         * encodings as [ItineraryResults]' `timeMode`/`departureAt` args). The Itinerary destination
          * consumes them when it comes back on screen, so the form shows the shifted time after back.
          * Last write wins - only the final shift matters.
          */
@@ -194,7 +210,7 @@ sealed class Screen(val route: String) {
     }
 
     /**
-     * Itinerary results, pushed from Search's "Chercher" button in Itinéraire mode.
+     * Itinerary results, pushed from the itinerary form's "Chercher" button.
      * `fromStopId`/`toStopId` are only present when the corresponding endpoint is a stop
      * rather than a free address: the planner then starts/ends at that stop's quays with no walk.
      *
@@ -322,18 +338,11 @@ sealed class Screen(val route: String) {
 
 }
 
-/** `prefillMode` values for [Screen.Search.createRoute] (nav contract). */
-enum class SearchPrefillMode {
-    STOP,
-    ADDRESS,
-    ITINERARY,
-}
-
 /**
  * `timeMode` values for [Screen.ItineraryResults.createRoute] - which end of the trip the
  * `departureAt` arg pins. Mirrors the domain's
  * [com.bustramnantes.app.domain.model.ItineraryTimePreference]; the nav contract keeps its own
- * enum so the graph stays free of domain types, exactly like [SearchPrefillMode] does.
+ * enum so the graph stays free of domain types.
  */
 enum class ItineraryTimeMode {
     NOW,
@@ -341,7 +350,10 @@ enum class ItineraryTimeMode {
     ARRIVE_BY,
 }
 
-/** `prefillTarget` values for [Screen.Search.createRoute] - which itinerary field to pre-fill. */
+/**
+ * Which itinerary field: `prefillTarget` of [Screen.Itinerary.createRoute] (the field to pre-fill)
+ * and `pick` of [Screen.Search.createRoute] (the field the chosen place goes back to).
+ */
 enum class SearchPrefillTarget {
     DEPART,
     ARRIVE,
