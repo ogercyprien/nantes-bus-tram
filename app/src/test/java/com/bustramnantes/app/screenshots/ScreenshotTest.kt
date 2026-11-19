@@ -1,0 +1,163 @@
+package com.bustramnantes.app.screenshots
+
+import android.app.Application
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.unit.dp
+import com.bustramnantes.app.domain.model.Line
+import com.bustramnantes.app.domain.model.TransportMode
+import com.bustramnantes.app.presentation.common.components.AppCard
+import com.bustramnantes.app.presentation.common.components.BadgeSpec
+import com.bustramnantes.app.presentation.common.components.ChoiceChip
+import com.bustramnantes.app.presentation.common.components.DirectionDepartureRow
+import com.bustramnantes.app.presentation.common.components.IconDiscRow
+import com.bustramnantes.app.presentation.common.components.LineBadgeStrip
+import com.bustramnantes.app.presentation.common.components.NextDepartureSize
+import com.bustramnantes.app.presentation.common.components.SectionHeader
+import com.bustramnantes.app.presentation.common.components.TimePill
+import com.bustramnantes.app.presentation.common.components.ToggleChip
+import com.bustramnantes.app.presentation.common.theme.BusEtTramTheme
+import com.bustramnantes.app.presentation.common.theme.ThemeMode
+import com.bustramnantes.app.presentation.common.utils.BoardTimeLabel
+import com.bustramnantes.app.presentation.common.utils.DepartureSummary
+import com.github.takahirom.roborazzi.captureRoboImage
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/**
+ * Screenshot harness: renders composables on the JVM (Robolectric, native graphics) at the size of
+ * the design mock-ups (390 x 844 dp, 2x) in the light and the dark theme, into
+ * `app/build/outputs/roborazzi/<name>-<light|dark>.png`, so a change can be looked at without a
+ * device. Record only, no comparison against committed images.
+ *
+ * Excluded from the normal test run (see `testOptions` in `app/build.gradle.kts`):
+ * `./gradlew :app:testDebugUnitTest -Pscreenshots --tests '*ScreenshotTest*'`.
+ *
+ * A screen is added here through its stateless content composable fed with a hand-made state, never
+ * through its ViewModel (no Hilt, no network, no repository). The plain [Application] replaces the
+ * app's own, whose start-up (MapLibre, WorkManager) has no place in a rendering test.
+ */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(application = Application::class, sdk = [34], qualifiers = "w390dp-h844dp-xhdpi")
+class ScreenshotTest {
+
+    @get:Rule
+    val compose = createComposeRule()
+
+    @Test
+    fun sharedComponents() = screenshot("components") {
+        SectionHeader("Favoris · temps réel à 10:55")
+        AppCard(modifier = Modifier.padding(horizontal = 16.dp)) {
+            Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
+                DirectionDepartureRow(
+                    badge = BadgeSpec("1", "#009A44", "#FFFFFF", TransportMode.TRAM),
+                    title = "vers François Mitterrand",
+                    summary = summary(next = live("5"), following = "puis 16, 27 min"),
+                )
+                DirectionDepartureRow(
+                    badge = BadgeSpec("C1", "#C8102E", "#FFFFFF", TransportMode.BUS, hasDisruption = true),
+                    title = "vers Gare de Chantenay",
+                    summary = summary(next = theoretical("17:43"), following = null),
+                )
+                DirectionDepartureRow(
+                    badge = BadgeSpec("NC", "#FFFFFF", "#000000", TransportMode.BUS),
+                    title = "vers Commerce",
+                    summary = summary(next = live("12"), following = "puis 52 min, 00:20", phantoms = listOf("11:02")),
+                    blockSize = NextDepartureSize.Large,
+                )
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(horizontal = 16.dp)) {
+            ChoiceChip(label = "Tout", selected = true, onClick = {})
+            ChoiceChip(label = "Arrêts", selected = false, onClick = {})
+            ChoiceChip(label = "Adresses", selected = false, onClick = {}, count = 4)
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(horizontal = 16.dp)) {
+            ToggleChip(selected = true, onClick = {}) { Text("Tram") }
+            ToggleChip(selected = false, onClick = {}) { Text("Bus") }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.padding(horizontal = 16.dp)) {
+            TimePill(time = "10:35", isRealtime = true, isSuspectedPhantom = false)
+            TimePill(time = "10:42", isRealtime = false, isSuspectedPhantom = false)
+            TimePill(time = "10:51", isRealtime = false, isSuspectedPhantom = true)
+        }
+        IconDiscRow(
+            icon = Icons.Filled.Star,
+            title = "Commerce",
+            onClick = {},
+            iconTint = MaterialTheme.colorScheme.primary,
+            subtitle = { LineBadgeStrip(lines = SAMPLE_LINES) },
+        )
+        IconDiscRow(icon = Icons.Filled.History, title = "12 Avenue Camus", onClick = {}, subtitle = { Text("44000 Nantes") })
+    }
+
+    /** Renders [content] on the screen's ground in both themes and saves `<name>-light/dark.png`. */
+    private fun screenshot(name: String, content: @Composable ColumnScope.() -> Unit) {
+        var themeMode by mutableStateOf(ThemeMode.LIGHT)
+        compose.mainClock.autoAdvance = false // the live dot animates forever
+        compose.setContent {
+            BusEtTramTheme(themeMode = themeMode) {
+                // A Surface, as a screen's Scaffold would be: it sets the content colour too.
+                Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.fillMaxSize()) {
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        modifier = Modifier.padding(vertical = 16.dp),
+                        content = content,
+                    )
+                }
+            }
+        }
+        listOf(ThemeMode.LIGHT to "light", ThemeMode.DARK to "dark").forEach { (mode, suffix) ->
+            themeMode = mode
+            compose.mainClock.advanceTimeBy(FRAME_ADVANCE_MS)
+            compose.onRoot().captureRoboImage("build/outputs/roborazzi/$name-$suffix.png")
+        }
+    }
+
+    private companion object {
+        /** Lets the composition settle (and the live dot's rings show) before a capture. */
+        const val FRAME_ADVANCE_MS = 500L
+
+        val SAMPLE_LINES = listOf(
+            Line("FR_NAOLIB:Line:2", "2", "", "E2001A", "FFFFFF", TransportMode.TRAM),
+            Line("FR_NAOLIB:Line:C1", "C1", "", "C8102E", "FFFFFF", TransportMode.BUS),
+            Line("FR_NAOLIB:Line:1", "1", "", "009A44", "FFFFFF", TransportMode.TRAM),
+            Line("FR_NAOLIB:Line:23", "23", "", "8DB63C", "FFFFFF", TransportMode.BUS),
+            Line("FR_NAOLIB:Line:NC", "NC", "", "FFFFFF", "000000", TransportMode.BUS),
+        )
+
+        fun live(minutes: String) = BoardTimeLabel(minutes, "min", "10:00", minutes.toLong(), isRealtime = true, isSuspectedPhantom = false)
+
+        fun theoretical(clock: String) = BoardTimeLabel(clock, null, clock, 90, isRealtime = false, isSuspectedPhantom = false)
+
+        fun summary(next: BoardTimeLabel, following: String?, phantoms: List<String> = emptyList()) = DepartureSummary(
+            next = next,
+            following = emptyList(),
+            phantomsBefore = phantoms,
+            followingText = following,
+            theoreticalOnly = !next.isRealtime,
+        )
+    }
+}

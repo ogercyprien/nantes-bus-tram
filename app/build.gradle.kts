@@ -99,6 +99,23 @@ android {
         compose = true
     }
 
+    testOptions {
+        unitTests {
+            // Robolectric (the screenshot tests) reads the merged resources and manifest.
+            isIncludeAndroidResources = true
+            all { test ->
+                // Screenshot tests render on Robolectric (a ~10 s start, an Android jar downloaded
+                // once): run only on request, `./gradlew :app:testDebugUnitTest -Pscreenshots
+                // --tests '*ScreenshotTest*'`, writing PNGs to app/build/outputs/roborazzi/.
+                if (providers.gradleProperty("screenshots").isPresent) {
+                    test.systemProperty("roborazzi.test.record", "true")
+                } else {
+                    test.exclude("**/ScreenshotTest*")
+                }
+            }
+        }
+    }
+
     packaging {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
@@ -206,6 +223,13 @@ dependencies {
     testImplementation(libs.turbine)
     // XmlPullParser implementation for JVM tests of the SIRI parser (Android provides it at runtime).
     testImplementation(libs.kxml2)
+    // Screenshot harness (ScreenshotTest): Compose rendered by Robolectric, captured by Roborazzi.
+    // Test classpath only: the release APK is byte-identical with or without them.
+    testImplementation(libs.robolectric)
+    testImplementation(libs.roborazzi)
+    testImplementation(libs.roborazzi.compose)
+    testImplementation(platform(libs.androidx.compose.bom))
+    testImplementation(libs.androidx.compose.ui.test.junit4)
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.espresso.core)
     androidTestImplementation(platform(libs.androidx.compose.bom))

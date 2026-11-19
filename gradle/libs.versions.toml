@@ -48,6 +48,9 @@ androidxJunit = "1.2.1"
 espressoCore = "3.6.1"
 turbine = "1.1.0"
 kxml2 = "2.3.0"
+# Screenshot tests (test classpath only, never in the APK): Compose rendered on the JVM.
+robolectric = "4.14.1"
+roborazzi = "1.36.0"
 
 [libraries]
 # AndroidX core
@@ -114,6 +117,9 @@ androidx-espresso-core = { group = "androidx.test.espresso", name = "espresso-co
 kotlinx-coroutines-test = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-test", version.ref = "kotlinxCoroutines" }
 turbine = { group = "app.cash.turbine", name = "turbine", version.ref = "turbine" }
 kxml2 = { group = "net.sf.kxml", name = "kxml2", version.ref = "kxml2" }
+robolectric = { group = "org.robolectric", name = "robolectric", version.ref = "robolectric" }
+roborazzi = { group = "io.github.takahirom.roborazzi", name = "roborazzi", version.ref = "roborazzi" }
+roborazzi-compose = { group = "io.github.takahirom.roborazzi", name = "roborazzi-compose", version.ref = "roborazzi" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
