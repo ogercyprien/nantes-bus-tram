@@ -1,5 +1,6 @@
 package com.bustramnantes.app.presentation.stop
 
+import com.bustramnantes.app.domain.util.DepartureGroup
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box

@@ -1,5 +1,6 @@
 package com.bustramnantes.app.presentation.stop
 
+import com.bustramnantes.app.domain.util.DepartureGroup
 import com.bustramnantes.app.domain.model.Direction
 import com.bustramnantes.app.domain.model.Favorite
 import com.bustramnantes.app.domain.model.FavoriteType

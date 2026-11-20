@@ -160,7 +160,9 @@ timetable. Real time = SIRI + GTFS-RT only. Since 2026-11 not even the plan-app 
   served line). Line favorite: that line there/as a whole + every-line-at-this-stop. Itinerary leg:
   its line, or its boarding/alighting stop, overlapping the ride time (intermediate stops ignored).
 - UI: Stop Detail boxes + dialog (HTML via `AnnotatedString.fromHtml`), amber dot on badges
-  (`LineBadgeWithAlert`), one-line notice on favorite cards, Home top-bar "Perturbations" (count) →
+  (`LineBadgeWithAlert`), one-line notice on favorite cards ("… et 2 autres"), Accueil's banner "2 perturbations sur vos
+  lignes" (distinct notices of the favourites only, `favoritesDisruptions`; never the network's count)
+  and its "Perturbations du réseau" link →
   `DisruptionsScreen` (En cours / À venir, line chips), warnings on journey cards and leg cards.
   SIRI SX is deliberately unused (same content, would spend the SIRI budget).
 
@@ -467,7 +469,25 @@ changing a rule, and keep it in step with the code.**
   position and `addedAt`. Retirer is immediate + snackbar "Annuler" (`restoreFavorite`, back at its
   Home position, Home's undo too). The picker's confirm never removes: an exact twin of another saved
   favorite is disabled ("Déjà dans vos favoris"); overlaps (whole stop + a line) are allowed.
-- Home card menu "Modifier" opens Stop Detail with `editFavoriteId` (route arg) -> editor up at once.
+- Home card menu "Modifier" (and the pencil of Accueil's edit mode) opens Stop Detail with
+  `editFavoriteId` (route arg) -> editor up at once.
+
+## Accueil (`presentation/home/`)
+- One list: read-only search pill (→ `openSearch`) + settings, the disruption banner, the header
+  "Favoris · temps réel à HH:mm" / "· horaires théoriques" / "· hors connexion" (`favoritesHeader`,
+  said once instead of per card) + "Modifier", the cards, "À proximité" (3 nearest stops, "240 m ·
+  5 min à pied" = crow-fly × 1.3 at 4 km/h, `walkMinutes`), "Perturbations du réseau". Empty state
+  when no favourite. No top bar.
+- Cards by scope (`FavoriteCard`, rows = `DirectionDepartureRow` / `NextDepartureBlock`): line +
+  direction = one row, large time; line = one row per direction (a served direction with nothing to
+  come still shows); whole stop = the 4 soonest line + direction rows then "+ n autres directions".
+  `GetFavoritesWithDeparturesUseCase` returns `groups` (line + direction, ≤ 4 departures each, a
+  phantom can come first; `DepartureGroup` lives in `domain/util/`); the widget flattens them.
+- Edit mode (`isEditMode`, "Modifier" or the card menu's "Réorganiser"): compact rows with up/down,
+  pencil, delete (+ undo snackbar), "Ajouter un favori"; Back leaves it.
+- Nearby: `HomeViewModel` asks `LocationProvider` on each resume (last-known fix, then current);
+  without permission one row "Autoriser" (the welcome dialog still owns the first prompt). The old
+  "À proximité" tab and its screen are gone.
 
 ## Conventions / gotchas
 - Match surrounding code style (heavy explanatory KDoc is the norm here).
@@ -527,7 +547,7 @@ Tests (`:transit`): `GtfsConverterTest`, `RaptorTest`, `RealtimeTest`,
 `RealNetworkBenchmarkTest` (seed network), `RideShapesTest`, `LineMapRegressionTest`, `LineMapFormatTest`
 (opt-in renderer: `LineMapComparisonTest`). Tests (`:app`): `NetworkIndexTest`, `FavoriteRekeyerTest`,
 `StopMergeTest`, `RealtimeGatewayTest`, `RequestBudgetTest`, `LocalItineraryRepositoryTest`,
-`JourneyPhantomCheckTest`, `JourneyWalkTrimmingTest`, `DepartureGroupingTest`, `PhantomDeparturesTest`,
+`JourneyPhantomCheckTest`, `JourneyWalkTrimmingTest`, `DepartureGroupingTest`, `PhantomDeparturesTest`, `HomeFormattingTest`, `FavoriteGroupsTest`,
 `LiveApiShapeDecodingTest`, `ErrorMessagesTest`, `ItineraryTimeShiftTest`,
 `JourneyShareTextTest`, `TimetableHourBlocksTest`, `StopDetailFavoritesTest`, `GtfsRtDisruptionRepositoryTest`,
 `DisruptionRelevanceTest`, `StreetWalkPlanningTest`, `JourneyMapModelTest` (+ `JourneyBubblesTest`), `OptionLanesTest`, `LineMapLayersTest`,

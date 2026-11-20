@@ -9,7 +9,7 @@ import dagger.hilt.components.SingletonComponent
 
 /**
  * Binds the [LocationProvider] seam to the framework-backed [UserLocationProvider]. The interface
- * exists so location-consuming ViewModels (e.g. `NearbyStopsViewModel`) can be unit-tested with a
+ * exists so location-consuming ViewModels (e.g. `HomeViewModel`) can be unit-tested with a
  * fake; production always uses the real device lookup. [UserLocationProvider] is still directly
  * injectable via its `@Inject` constructor for callers that depend on the concrete type.
  */

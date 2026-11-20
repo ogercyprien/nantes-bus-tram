@@ -8,7 +8,6 @@ import com.bustramnantes.app.domain.model.Line
 import com.bustramnantes.app.domain.model.Stop
 import com.bustramnantes.app.domain.repository.DisruptionRepository
 import com.bustramnantes.app.domain.repository.StopRepository
-import com.bustramnantes.app.domain.util.current
 import com.bustramnantes.app.domain.util.forFavorite
 import kotlinx.datetime.Clock
 import com.bustramnantes.app.domain.repository.FavoriteRepository
@@ -16,6 +15,10 @@ import com.bustramnantes.app.domain.usecase.TIMETABLE_REFRESH_INTERVAL_MS
 import com.bustramnantes.app.domain.usecase.home.GetFavoritesWithDeparturesUseCase
 import com.bustramnantes.app.domain.usecase.home.RemoveFavoriteUseCase
 import com.bustramnantes.app.domain.usecase.home.ReorderFavoritesUseCase
+import com.bustramnantes.app.domain.usecase.nearby.GetNearbyStopsUseCase
+import com.bustramnantes.app.domain.repository.LineRepository
+import com.bustramnantes.app.presentation.search.location.LocationProvider
+import kotlinx.coroutines.CancellationException
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.Job
@@ -47,8 +50,11 @@ sealed interface HomeEvent {
     /** Pull-to-refresh - triggers an immediate refresh. */
     data object RefreshRequested : HomeEvent
 
-    /** Empty-state CTA tapped - navigates to the Recherche tab. */
-    data object EmptyStateCtaClicked : HomeEvent
+    /** The search field, the empty state's "Rechercher un arrêt" or edit mode's "Ajouter un favori". */
+    data object SearchClicked : HomeEvent
+
+    /** The runtime location prompt (asked from the nearby section's "Autoriser") resolved. */
+    data class LocationPermissionResult(val granted: Boolean) : HomeEvent
 
     /** Plain tap on a card - opens Stop Detail for that favorite's stop. */
     data class CardClicked(val favoriteId: String) : HomeEvent
@@ -71,16 +77,16 @@ sealed interface HomeEvent {
     /** "Annuler" tapped on the post-delete snackbar. */
     data object UndoDeleteClicked : HomeEvent
 
-    /** "Réorganiser" menu item - enters reorder mode for every card. */
-    data object ReorderModeEntered : HomeEvent
+    /** "Modifier" beside the favourites header, or the card menu's "Réorganiser": edit mode. */
+    data object EditModeEntered : HomeEvent
 
-    /** "Terminé" tapped while reordering - leaves reorder mode. */
-    data object ReorderModeExited : HomeEvent
+    /** "Terminé" or system Back in edit mode. */
+    data object EditModeExited : HomeEvent
 
-    /** Up-arrow tapped on a card while reordering. */
+    /** Up button of a favourite in edit mode. */
     data class MoveFavoriteUp(val favoriteId: String) : HomeEvent
 
-    /** Down-arrow tapped on a card while reordering. */
+    /** Down button of a favourite in edit mode. */
     data class MoveFavoriteDown(val favoriteId: String) : HomeEvent
 }
 
@@ -100,16 +106,21 @@ sealed interface HomeEffect {
 }
 
 /**
- * MVI ViewModel for the Home dashboard.
+ * MVI ViewModel for Accueil: the favourites with their next departures, the banner of the
+ * notices on the user's lines, and the nearest stops.
  *
  * Auto-refresh: callers (see `HomeScreen.kt`) forward [HomeEvent.ScreenResumed] /
  * [HomeEvent.ScreenPaused] from the host `Lifecycle`, which starts/stops a 30-second polling loop.
  * Timetable data is always fetched live through [GetFavoritesWithDeparturesUseCase] - never
  * cached.
  *
- * Reordering: "Réorganiser" keeps an optimistic local order ([reorderWorkingOrder]) so up/down
+ * Edit mode ("Modifier") keeps an optimistic local order ([reorderWorkingOrder]) so up/down
  * moves feel instant, persisting each move immediately via [ReorderFavoritesUseCase] (a local Room
  * write, cheap enough to fire on every move rather than batching until "Terminé").
+ *
+ * Nearby stops: looked up on each resume when the location permission is granted (last-known fix
+ * at once, then a current one); never prompts on its own - the welcome dialog of `MainActivity`
+ * owns the first prompt, the section's "Autoriser" the later ones.
  */
 @HiltViewModel
 class HomeViewModel @Inject constructor(
@@ -119,6 +130,9 @@ class HomeViewModel @Inject constructor(
     private val reorderFavoritesUseCase: ReorderFavoritesUseCase,
     private val disruptionRepository: DisruptionRepository,
     private val stopRepository: StopRepository,
+    private val lineRepository: LineRepository,
+    private val locationProvider: LocationProvider,
+    private val getNearbyStopsUseCase: GetNearbyStopsUseCase,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow<HomeUiState>(HomeUiState.Loading)
@@ -126,6 +140,16 @@ class HomeViewModel @Inject constructor(
 
     private val _disruptionsState = MutableStateFlow(HomeDisruptionsUiState())
     val disruptionsState: StateFlow<HomeDisruptionsUiState> = _disruptionsState.asStateFlow()
+
+    private val _nearbyState = MutableStateFlow<HomeNearbyUiState>(
+        if (locationProvider.hasLocationPermission()) HomeNearbyUiState.Hidden else HomeNearbyUiState.NeedsPermission,
+    )
+    val nearbyState: StateFlow<HomeNearbyUiState> = _nearbyState.asStateFlow()
+
+    private var nearbyJob: Job? = null
+
+    /** Line id -> line, for the badges of the disruption banner. */
+    private var linesById: Map<String, Line> = emptyMap()
 
     /** Latest notices from [DisruptionRepository]. */
     private var disruptions: List<Disruption> = emptyList()
@@ -161,7 +185,12 @@ class HomeViewModel @Inject constructor(
         viewModelScope.launch {
             disruptionRepository.disruptions.collect { latest ->
                 disruptions = latest
-                _disruptionsState.value = HomeDisruptionsUiState(currentCount = latest.current(Clock.System.now()).size)
+                if (_uiState.value is HomeUiState.Content) publishContent()
+            }
+        }
+        viewModelScope.launch {
+            lineRepository.observeLines().collect { lines ->
+                linesById = lines.associateBy { it.id }
                 if (_uiState.value is HomeUiState.Content) publishContent()
             }
         }
@@ -169,10 +198,18 @@ class HomeViewModel @Inject constructor(
 
     fun onEvent(event: HomeEvent) {
         when (event) {
-            HomeEvent.ScreenResumed -> startPolling()
+            HomeEvent.ScreenResumed -> {
+                startPolling()
+                loadNearby()
+            }
             HomeEvent.ScreenPaused -> stopPolling()
             HomeEvent.RefreshRequested -> refresh(showRefreshIndicator = true)
-            HomeEvent.EmptyStateCtaClicked -> emitEffect(HomeEffect.NavigateToSearch)
+            HomeEvent.SearchClicked -> emitEffect(HomeEffect.NavigateToSearch)
+            is HomeEvent.LocationPermissionResult -> if (event.granted) {
+                loadNearby()
+            } else {
+                _nearbyState.value = HomeNearbyUiState.NeedsPermission
+            }
             is HomeEvent.CardClicked -> openStopDetail(event.favoriteId)
             is HomeEvent.CardLongPressed -> updateContent { it.copy(menuOpenFavoriteId = event.favoriteId) }
             HomeEvent.CardMenuDismissed -> updateContent { it.copy(menuOpenFavoriteId = null) }
@@ -186,8 +223,8 @@ class HomeViewModel @Inject constructor(
             }
             is HomeEvent.DeleteFavoriteClicked -> deleteFavorite(event.favoriteId)
             HomeEvent.UndoDeleteClicked -> undoDelete()
-            HomeEvent.ReorderModeEntered -> enterReorderMode()
-            HomeEvent.ReorderModeExited -> exitReorderMode()
+            HomeEvent.EditModeEntered -> enterReorderMode()
+            HomeEvent.EditModeExited -> exitReorderMode()
             is HomeEvent.MoveFavoriteUp -> moveFavorite(event.favoriteId, offset = -1)
             is HomeEvent.MoveFavoriteDown -> moveFavorite(event.favoriteId, offset = 1)
         }
@@ -222,6 +259,7 @@ class HomeViewModel @Inject constructor(
             latest.isEmpty() -> {
                 reorderWorkingOrder = null
                 departuresByFavoriteId = emptyMap()
+                _disruptionsState.value = HomeDisruptionsUiState()
                 _uiState.value = HomeUiState.Empty
             }
             // Favorite set actually changed (added/removed) - fetch departures for the new set.
@@ -283,7 +321,7 @@ class HomeViewModel @Inject constructor(
             departuresByFavoriteId = results.associate { result ->
                 result.favorite.id to FavoriteCardUiState(
                     favorite = result.favorite,
-                    departures = result.departures,
+                    groups = result.groups,
                     isError = result.isError,
                     lastUpdated = result.fetchedAt,
                     lineMode = result.lineMode,
@@ -313,9 +351,43 @@ class HomeViewModel @Inject constructor(
         _uiState.value = HomeUiState.Content(
             cards = cards,
             isRefreshing = isRefreshing,
-            isReorderMode = reorderWorkingOrder != null,
+            isEditMode = reorderWorkingOrder != null,
             menuOpenFavoriteId = previousMenuOpenId,
         )
+        _disruptionsState.value = favoritesDisruptions(cards, linesById)
+    }
+
+    /**
+     * Looks the nearest stops up: the last-known fix at once (instant, maybe stale), then a current
+     * one. A failure or no fix hides the section; no permission shows the "Autoriser" row.
+     */
+    private fun loadNearby() {
+        if (!locationProvider.hasLocationPermission()) {
+            _nearbyState.value = HomeNearbyUiState.NeedsPermission
+            return
+        }
+        nearbyJob?.cancel()
+        nearbyJob = viewModelScope.launch {
+            try {
+                locationProvider.getLastKnownLocation()?.let { (lat, lon) -> showNearby(lat, lon) }
+                val current = locationProvider.getCurrentLocation()
+                if (current != null) {
+                    showNearby(current.first, current.second)
+                } else if (_nearbyState.value !is HomeNearbyUiState.Stops) {
+                    _nearbyState.value = HomeNearbyUiState.Hidden
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // LocationManagerCompat can throw for a provider the device lacks: position unknown.
+                if (_nearbyState.value !is HomeNearbyUiState.Stops) _nearbyState.value = HomeNearbyUiState.Hidden
+            }
+        }
+    }
+
+    private suspend fun showNearby(lat: Double, lon: Double) {
+        val stops = getNearbyStopsUseCase(lat, lon)
+        _nearbyState.value = if (stops.isEmpty()) HomeNearbyUiState.Hidden else HomeNearbyUiState.Stops(stops)
     }
 
     private inline fun updateContent(transform: (HomeUiState.Content) -> HomeUiState.Content) {
@@ -385,4 +457,16 @@ class HomeViewModel @Inject constructor(
     private fun emitEffect(effect: HomeEffect) {
         viewModelScope.launch { _effects.emit(effect) }
     }
+}
+
+/**
+ * The banner of Accueil from its cards: the distinct notices over every card (a notice on two
+ * favourites counts once) and the lines they name, in [com.bustramnantes.app.domain.util.LineDisplayOrder].
+ * Pure.
+ */
+fun favoritesDisruptions(cards: List<FavoriteCardUiState>, linesById: Map<String, Line>): HomeDisruptionsUiState {
+    val distinct = cards.flatMap { it.disruptions }.distinctBy { it.id }
+    val lines = distinct.flatMap { it.lineIds }.distinct().mapNotNull { linesById[it] }
+        .sortedWith(com.bustramnantes.app.domain.util.LineDisplayOrder)
+    return HomeDisruptionsUiState(count = distinct.size, lines = lines)
 }

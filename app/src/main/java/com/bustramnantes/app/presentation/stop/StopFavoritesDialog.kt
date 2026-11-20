@@ -1,5 +1,6 @@
 package com.bustramnantes.app.presentation.stop
 
+import com.bustramnantes.app.domain.util.DepartureGroup
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row

@@ -1,5 +1,7 @@
 package com.bustramnantes.app.presentation.stop
 
+import com.bustramnantes.app.domain.util.DepartureGroup
+import com.bustramnantes.app.domain.util.buildDepartureGroups
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope

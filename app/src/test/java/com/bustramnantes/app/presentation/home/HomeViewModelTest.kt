@@ -17,6 +17,9 @@ import com.bustramnantes.app.domain.repository.StopRepository
 import com.bustramnantes.app.domain.usecase.home.GetFavoritesWithDeparturesUseCase
 import com.bustramnantes.app.domain.usecase.home.RemoveFavoriteUseCase
 import com.bustramnantes.app.domain.usecase.home.ReorderFavoritesUseCase
+import com.bustramnantes.app.domain.usecase.nearby.GetNearbyStopsUseCase
+import com.bustramnantes.app.domain.repository.TimetableRepository
+import com.bustramnantes.app.presentation.search.location.LocationProvider
 import com.bustramnantes.app.util.MainDispatcherRule
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -36,6 +39,8 @@ import org.junit.Rule
 import org.junit.Test
 
 /**
+ * Accueil's ViewModel: the nearby section's states, edit mode, and pull-to-refresh.
+ *
  * Pull-to-refresh on Home. Regression: boards come from the real-time cache instantly, so the
  * spinner went on and off within one frame; Material 3's PullToRefreshBox never saw it "refreshing"
  * and stayed stuck at its threshold.
@@ -91,19 +96,104 @@ class HomeViewModelTest {
         override suspend fun getStopsCacheTimestamp(): Long? = null
     }
 
+    /** Location source whose last-known and current fixes are set independently (a stale cache). */
+    private class FakeLocationProvider(
+        var granted: Boolean = true,
+        var lastKnown: Pair<Double, Double>? = null,
+        var current: Pair<Double, Double>? = null,
+    ) : LocationProvider {
+        override fun hasLocationPermission() = granted
+        override fun getLastKnownLocation() = if (granted) lastKnown else null
+        override suspend fun getCurrentLocation() = if (granted) current ?: lastKnown else null
+    }
+
+    private val oldPlace = 47.20 to -1.55
+    private val newPlace = 47.22 to -1.56
+
+    /** One stop where the user is, named after the fix it was found from. */
+    private val nearbyStops = object : StopRepository by stopRepository {
+        override suspend fun getNearbyStops(lat: Double, lon: Double, limit: Int): List<Stop> {
+            val name = if (lat to lon == oldPlace) "OLD" else "NEW"
+            return listOf(Stop(id = name, name = name, lat = lat + 0.001, lon = lon, linkedLines = emptyList(), accessible = false))
+        }
+    }
+
+    private val timetableRepository = object : TimetableRepository {
+        override suspend fun getServedLines(stopId: String) = emptyList<com.bustramnantes.app.domain.model.ServedLine>()
+    }
+
     private val disruptionRepository = object : DisruptionRepository {
         override val disruptions: StateFlow<List<Disruption>> = MutableStateFlow(emptyList())
         override suspend fun refreshIfStale() = Unit
     }
 
-    private fun viewModel(boards: InstantBoards) = HomeViewModel(
+    private fun viewModel(boards: InstantBoards, location: FakeLocationProvider = FakeLocationProvider(granted = false)) = HomeViewModel(
         favoriteRepository,
-        GetFavoritesWithDeparturesUseCase(boards, lineRepository),
+        GetFavoritesWithDeparturesUseCase(boards, lineRepository, timetableRepository),
         RemoveFavoriteUseCase(favoriteRepository),
         ReorderFavoritesUseCase(favoriteRepository),
         disruptionRepository,
         stopRepository,
+        lineRepository,
+        location,
+        GetNearbyStopsUseCase(nearbyStops, lineRepository, favoriteRepository),
     )
+
+    private fun HomeViewModel.nearbyNames() =
+        (nearbyState.value as? HomeNearbyUiState.Stops)?.stops?.map { it.result.stop.name }
+
+    @Test
+    fun `a resume shows the stops near the current fix, after the last-known one`() = runTest(dispatcher) {
+        val vm = viewModel(InstantBoards(), FakeLocationProvider(lastKnown = oldPlace, current = newPlace))
+        vm.onEvent(HomeEvent.ScreenResumed)
+        runCurrent()
+        assertEquals(listOf("NEW"), vm.nearbyNames())
+        val stop = (vm.nearbyState.value as HomeNearbyUiState.Stops).stops.single()
+        assertEquals(111, stop.distanceMeters) // 0.001 degree of latitude
+        vm.onEvent(HomeEvent.ScreenPaused)
+    }
+
+    @Test
+    fun `without permission the section invites to allow it, and a grant loads the stops`() = runTest(dispatcher) {
+        val location = FakeLocationProvider(granted = false, current = newPlace)
+        val vm = viewModel(InstantBoards(), location)
+        assertEquals(HomeNearbyUiState.NeedsPermission, vm.nearbyState.value)
+        vm.onEvent(HomeEvent.ScreenResumed)
+        runCurrent()
+        assertEquals(HomeNearbyUiState.NeedsPermission, vm.nearbyState.value)
+
+        location.granted = true
+        vm.onEvent(HomeEvent.LocationPermissionResult(granted = true))
+        runCurrent()
+        assertEquals(listOf("NEW"), vm.nearbyNames())
+        vm.onEvent(HomeEvent.ScreenPaused)
+    }
+
+    @Test
+    fun `a refused prompt keeps the invitation`() = runTest(dispatcher) {
+        val vm = viewModel(InstantBoards(), FakeLocationProvider(granted = false))
+        vm.onEvent(HomeEvent.LocationPermissionResult(granted = false))
+        assertEquals(HomeNearbyUiState.NeedsPermission, vm.nearbyState.value)
+    }
+
+    @Test
+    fun `no fix hides the section`() = runTest(dispatcher) {
+        val vm = viewModel(InstantBoards(), FakeLocationProvider(granted = true))
+        vm.onEvent(HomeEvent.ScreenResumed)
+        runCurrent()
+        assertEquals(HomeNearbyUiState.Hidden, vm.nearbyState.value)
+        vm.onEvent(HomeEvent.ScreenPaused)
+    }
+
+    @Test
+    fun `edit mode is entered from Modifier and left by Termine`() = runTest(dispatcher) {
+        val vm = viewModel(InstantBoards())
+        runCurrent()
+        vm.onEvent(HomeEvent.EditModeEntered)
+        assertTrue((vm.uiState.value as HomeUiState.Content).isEditMode)
+        vm.onEvent(HomeEvent.EditModeExited)
+        assertEquals(false, (vm.uiState.value as HomeUiState.Content).isEditMode)
+    }
 
     @Test
     fun `pull-to-refresh shows the spinner, then clears it, even when boards are instant`() = runTest(dispatcher) {

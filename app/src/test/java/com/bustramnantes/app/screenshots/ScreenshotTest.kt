@@ -36,6 +36,11 @@ import com.bustramnantes.app.presentation.common.components.SectionHeader
 import com.bustramnantes.app.presentation.common.components.TimePill
 import com.bustramnantes.app.presentation.common.components.ToggleChip
 import com.bustramnantes.app.presentation.common.theme.BusEtTramTheme
+import com.bustramnantes.app.presentation.home.EditModeList
+import com.bustramnantes.app.presentation.home.HomeDisruptionsUiState
+import com.bustramnantes.app.presentation.home.HomeList
+import com.bustramnantes.app.presentation.home.HomeNearbyUiState
+import com.bustramnantes.app.presentation.home.HomeUiState
 import com.bustramnantes.app.presentation.common.theme.ThemeMode
 import com.bustramnantes.app.presentation.common.utils.BoardTimeLabel
 import com.bustramnantes.app.presentation.common.utils.DepartureSummary
@@ -119,6 +124,31 @@ class ScreenshotTest {
     fun bottomNavigation() = screenshot("bottom-navigation") {
         androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
         BottomNavigationBar(currentDestinationRoute = Screen.Itinerary.ROUTE_PATTERN, onTabSelected = {})
+    }
+
+    @Test
+    fun accueil() = screenshot("accueil") {
+        HomeList(
+            state = AccueilScreenshots.content,
+            disruptions = AccueilScreenshots.disruptions,
+            nearby = AccueilScreenshots.nearby,
+            onEvent = {}, onOpenSettings = {}, onOpenDisruptions = {}, onOpenNearbyStop = {}, onAllowLocation = {},
+        )
+    }
+
+    @Test
+    fun accueilEmpty() = screenshot("accueil-empty") {
+        HomeList(
+            state = HomeUiState.Empty,
+            disruptions = HomeDisruptionsUiState(),
+            nearby = HomeNearbyUiState.NeedsPermission,
+            onEvent = {}, onOpenSettings = {}, onOpenDisruptions = {}, onOpenNearbyStop = {}, onAllowLocation = {},
+        )
+    }
+
+    @Test
+    fun accueilEdit() = screenshot("accueil-edit") {
+        EditModeList(state = AccueilScreenshots.content.copy(isEditMode = true), onEvent = {})
     }
 
     /** Renders [content] on the screen's ground in both themes and saves `<name>-light/dark.png`. */

@@ -1,4 +1,4 @@
-package com.bustramnantes.app.presentation.stop
+package com.bustramnantes.app.domain.util
 
 import com.bustramnantes.app.domain.model.Departure
 import com.bustramnantes.app.domain.model.Direction
