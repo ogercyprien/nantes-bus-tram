@@ -10,9 +10,8 @@ import kotlinx.coroutines.flow.first
 import javax.inject.Inject
 
 /**
- * A single stop search result row, joined with the [Line]s it serves (for [Line] badge
- * rendering, "each result row: stop name + line badges") and whether it is
- * currently favorited (for the "Favorites always appear at the top" pin).
+ * A single stop search result row, joined with the [Line]s it serves (for the badges) and whether
+ * it is one of the user's favourites (the star disc instead of the stop disc).
  */
 data class StopSearchResult(
     val stop: Stop,
@@ -20,22 +19,29 @@ data class StopSearchResult(
     val isFavorite: Boolean,
 )
 
-/** Grouped output of [SearchStopsUseCase]: favorites pinned separately from the query matches. */
+/**
+ * Output of [SearchStopsUseCase].
+ *
+ * @property favorites the favourite stops, in the order of the favourites - only for a blank query
+ *   (the search screen's "Favoris" section); empty for a typed one.
+ * @property matches the stops matching a typed query in the repository's order (by distance when
+ *   the position is known, else by name), favourites included and flagged; empty for a blank one.
+ */
 data class StopSearchResults(
     val favorites: List<StopSearchResult>,
     val matches: List<StopSearchResult>,
 )
 
 /**
- * Orchestrates the Search screen's Arrêt-mode result list: joins
- * [StopRepository.searchStops] matches with [LineRepository] line data for badge rendering, and
- * surfaces every currently-favorited stop ([FavoriteRepository]) pinned at the top *regardless of
- * the query string* - deduplicated out of [matches] so a favorited stop never appears twice.
+ * The search screen's stop results: joins [StopRepository.searchStops] matches with [LineRepository]
+ * line data for the badges and flags the user's favourites ([FavoriteRepository]).
  *
- * All three repositories are local-first (Room-backed), so there is no network call, so
- * this is safe to re-run on every keystroke; callers are expected to cancel/replace the previous
- * invocation's coroutine on the next keystroke (manual Job-cancel pattern, not a Flow operator -
- * see `SearchViewModel`).
+ * A blank query lists the favourite stops only (no catalogue dump). A typed query lists its matches,
+ * and a favourite appears only when its name matches, in its normal place, flagged
+ * [StopSearchResult.isFavorite] - favourites are no longer pinned whatever the query.
+ *
+ * Everything is local (the bundled or downloaded network, Room), so this is safe to re-run on every
+ * keystroke; callers cancel/replace the previous invocation's coroutine (see `SearchViewModel`).
  */
 class SearchStopsUseCase @Inject constructor(
     private val stopRepository: StopRepository,
@@ -50,26 +56,37 @@ class SearchStopsUseCase @Inject constructor(
     ): StopSearchResults {
         // A stop's linkedLines are line SHORT NAMES ("10", "C2"), so index the catalog by shortName
         // (Line.id is the full GTFS id `FR_NAOLIB:Line:<short>`).
-        val linesByShortName = lineRepository.observeLines().first().associateBy { it.shortName }
+        val linesByShortName = linesByShortName()
         // A favorite may hold any member id of a merged stop: resolve to the displayed stop first.
         val favoriteStops = favoriteRepository.observeFavorites().first()
             .map { it.stopId }
             .distinct()
             .mapNotNull { stopRepository.getStopById(it) }
             .distinctBy { it.id }
+
+        if (query.isBlank()) {
+            return StopSearchResults(
+                favorites = favoriteStops.map { stop -> stop.toStopSearchResult(linesByShortName, isFavorite = true) },
+                matches = emptyList(),
+            )
+        }
         val favoriteIds = favoriteStops.mapTo(HashSet()) { it.id }
-
-        val favorites = favoriteStops.map { stop -> stop.toResult(linesByShortName, isFavorite = true) }
-
         val matches = stopRepository.searchStops(query, userLat, userLon)
-            .filterNot { it.id in favoriteIds }
-            .map { stop -> stop.toResult(linesByShortName, isFavorite = false) }
-
-        return StopSearchResults(favorites = favorites, matches = matches)
+            .map { stop -> stop.toStopSearchResult(linesByShortName, isFavorite = stop.id in favoriteIds) }
+        return StopSearchResults(favorites = emptyList(), matches = matches)
     }
 
-    private fun Stop.toResult(linesByShortName: Map<String, Line>, isFavorite: Boolean): StopSearchResult =
-        toStopSearchResult(linesByShortName, isFavorite)
+    /**
+     * The row of one stop (a recent search), or `null` when the id no longer resolves; any member id
+     * of a merged stop resolves to the displayed stop.
+     */
+    suspend fun resultFor(stopId: String, favoriteStopIds: Set<String>): StopSearchResult? {
+        val stop = stopRepository.getStopById(stopId) ?: return null
+        return stop.toStopSearchResult(linesByShortName(), isFavorite = stop.id in favoriteStopIds)
+    }
+
+    private suspend fun linesByShortName(): Map<String, Line> =
+        lineRepository.observeLines().first().associateBy { it.shortName }
 }
 
 /**

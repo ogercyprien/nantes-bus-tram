@@ -4,43 +4,63 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.bustramnantes.app.domain.model.AddressResult
+import com.bustramnantes.app.domain.model.DataResult
 import com.bustramnantes.app.domain.model.RecentSearch
 import com.bustramnantes.app.domain.model.RecentSearchType
-import com.bustramnantes.app.domain.model.getOrNull
+import com.bustramnantes.app.domain.repository.FavoriteRepository
 import com.bustramnantes.app.domain.repository.GeocodingRepository
 import com.bustramnantes.app.domain.repository.RecentSearchRepository
+import com.bustramnantes.app.domain.usecase.nearby.GetNearbyStopsUseCase
 import com.bustramnantes.app.domain.usecase.search.SearchStopsUseCase
 import com.bustramnantes.app.domain.usecase.search.StopSearchResult
+import com.bustramnantes.app.presentation.common.navigation.PickedEndpoint
 import com.bustramnantes.app.presentation.common.navigation.Screen
-import com.bustramnantes.app.presentation.search.location.UserLocationProvider
+import com.bustramnantes.app.presentation.common.navigation.SearchPrefillTarget
+import com.bustramnantes.app.presentation.search.location.LocationProvider
 import dagger.hilt.android.lifecycle.HiltViewModel
+import javax.inject.Inject
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import javax.inject.Inject
 
 private const val ADDRESS_DEBOUNCE_MS = 300L
 private const val STOP_SEARCH_DEBOUNCE_MS = 150L
 
+/** Label of the "Ma position" endpoint of pick mode. */
+const val MY_POSITION_LABEL = "Ma position"
+
 /**
- * Backs [SearchScreen], the full-screen search opened from Accueil and Plan: stop search and
- * address search. The itinerary form has its own ViewModel
+ * Backs [SearchScreen], the full-screen search opened from Accueil and Plan: one field for stops
+ * and addresses. The itinerary form has its own ViewModel
  * ([com.bustramnantes.app.presentation.itineraryform.ItineraryFormViewModel]).
+ *
+ * Empty field: favourites, recents that are not a favourite ([recentsNotFavorite]) and the nearest
+ * stops. Typed: the local stop matches at once (150 ms debounce) and Géoplateforme addresses from
+ * [ADDRESS_MIN_CHARS] characters (300 ms debounce), each in its own section.
  */
 @HiltViewModel
 class SearchViewModel @Inject constructor(
     private val recentSearchRepository: RecentSearchRepository,
+    private val favoriteRepository: FavoriteRepository,
     private val geocodingRepository: GeocodingRepository,
     private val searchStopsUseCase: SearchStopsUseCase,
-    private val userLocationProvider: UserLocationProvider,
+    private val getNearbyStopsUseCase: GetNearbyStopsUseCase,
+    private val locationProvider: LocationProvider,
     savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
 
-    private val _uiState = MutableStateFlow(SearchUiState())
+    private val _uiState = MutableStateFlow(
+        SearchUiState(
+            pick = savedStateHandle.get<String>("pick")?.let { runCatching { SearchPrefillTarget.valueOf(it) }.getOrNull() },
+            canUseLocation = locationProvider.hasLocationPermission(),
+        ),
+    )
     val uiState: StateFlow<SearchUiState> = _uiState.asStateFlow()
 
     private var userLat: Double? = null
@@ -51,73 +71,128 @@ class SearchViewModel @Inject constructor(
     private var addressSearchJob: Job? = null
 
     init {
+        // Favourites and recents follow the database: a favourite added from a result's stop sheet
+        // moves that stop from "Récents" to "Favoris" on return.
         viewModelScope.launch {
-            recentSearchRepository.observeRecentSearches().collect { list ->
-                _uiState.update { it.copy(recentSearches = list.take(10)) }
-            }
+            combine(recentSearchRepository.observeRecentSearches(), favoriteRepository.observeFavorites()) { recents, _ -> recents }
+                .collect { recents -> refreshEmptyFieldSections(recents) }
         }
-        // Best-effort: only refreshes sorting if permission already happens to be granted at
-        // start-up. The Composable additionally requests the permission and calls
-        // [onLocationPermissionResult], which re-triggers this with a fresh fix once granted.
-        refreshLocationThenResearch()
-        runStopSearch("")
-        applyPrefillArgs(savedStateHandle)
+        locationProvider.getLastKnownLocation()?.let { (lat, lon) ->
+            userLat = lat
+            userLon = lon
+            loadNearby(lat, lon)
+        }
+        savedStateHandle.get<String>("query")?.takeIf { it.isNotBlank() }?.let(::onQueryChange)
     }
 
     // ---------------------------------------------------------------------------------------
     // Location
     // ---------------------------------------------------------------------------------------
 
+    /** The location permission is (now) granted: look the position up again. */
     fun onLocationPermissionResult(granted: Boolean) {
-        if (granted) refreshLocationThenResearch()
-    }
-
-    private fun refreshLocationThenResearch() {
-        val location = userLocationProvider.getLastKnownLocation() ?: return
-        userLat = location.first
-        userLon = location.second
-        runStopSearch(_uiState.value.stopQuery)
+        _uiState.update { it.copy(canUseLocation = granted) }
+        if (granted) onScreenResumed()
     }
 
     /**
-     * Re-resolves the user's **current** location each time the Search tab is (re)opened and re-runs
-     * the active stop search with it, so the default (blank-query) list reflects where the user is
-     * now - not the stale last-known fix cached when the ViewModel was first created (which otherwise
-     * never updated). Falls back to the last-known fix internally; a no-op if location is unavailable.
+     * Re-resolves the **current** location each time the screen is (re)opened: the nearby section
+     * and the stop order follow the user rather than the fix known when this ViewModel was created.
+     * A no-op without permission or fix.
      */
     fun onScreenResumed() {
         locationJob?.cancel()
         locationJob = viewModelScope.launch {
-            val location = userLocationProvider.getCurrentLocation() ?: return@launch
+            val location = try {
+                locationProvider.getCurrentLocation()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                null
+            } ?: return@launch
             userLat = location.first
             userLon = location.second
-            runStopSearch(_uiState.value.stopQuery)
+            loadNearby(location.first, location.second)
+            if (!_uiState.value.isBlank) runStopSearch(_uiState.value.query)
+        }
+    }
+
+    private fun loadNearby(lat: Double, lon: Double) {
+        viewModelScope.launch {
+            val stops = runCatching { getNearbyStopsUseCase(lat, lon) }.getOrDefault(emptyList())
+            _uiState.update { it.copy(nearby = stops) }
         }
     }
 
     // ---------------------------------------------------------------------------------------
-    // Arrêt mode
+    // The field
     // ---------------------------------------------------------------------------------------
 
-    fun onStopQueryChange(query: String) {
-        _uiState.update { it.copy(stopQuery = query) }
+    /** Typing (or clearing): stops at once, addresses from [ADDRESS_MIN_CHARS] characters. */
+    fun onQueryChange(query: String) {
+        _uiState.update { state ->
+            // Clearing the field resets the scope to "Tout".
+            state.copy(query = query, scope = if (query.isBlank()) SearchScope.ALL else state.scope)
+        }
         runStopSearch(query)
+        runAddressSearch(query)
+    }
+
+    /** A scope chip ("Tout" / "Arrêts" / "Adresses"). */
+    fun onScopeChange(scope: SearchScope) {
+        _uiState.update { it.copy(scope = scope) }
     }
 
     private fun runStopSearch(query: String) {
         stopSearchJob?.cancel()
+        if (query.isBlank()) {
+            _uiState.update { it.copy(stopResults = emptyList()) }
+            return
+        }
         stopSearchJob = viewModelScope.launch {
-            // Debounce keystrokes: the cancel above discards the prior in-flight search, and this
-            // delay coalesces a burst of typing into a single search (blank query is effectively
-            // immediate). Skipped for blank so the initial population isn't delayed noticeably.
-            if (query.isNotEmpty()) delay(STOP_SEARCH_DEBOUNCE_MS)
+            // The cancel above discards the previous search; the delay coalesces a burst of typing.
+            delay(STOP_SEARCH_DEBOUNCE_MS)
             val results = searchStopsUseCase(query, userLat, userLon)
-            _uiState.update { it.copy(favoriteStopResults = results.favorites, stopResults = results.matches) }
+            _uiState.update { it.copy(stopResults = results.matches) }
         }
     }
 
-    /** Returns the Stop Detail route to navigate to; also records the recent search. */
-    fun onStopResultSelected(result: StopSearchResult): String {
+    private fun runAddressSearch(query: String) {
+        addressSearchJob?.cancel()
+        if (query.trim().length < ADDRESS_MIN_CHARS) {
+            _uiState.update { it.copy(addressResults = emptyList(), isAddressSearching = false, addressError = false) }
+            return
+        }
+        addressSearchJob = viewModelScope.launch {
+            _uiState.update { it.copy(isAddressSearching = true) }
+            delay(ADDRESS_DEBOUNCE_MS)
+            when (val result = geocodingRepository.searchAddresses(query, userLat, userLon)) {
+                is DataResult.Success -> _uiState.update {
+                    it.copy(isAddressSearching = false, addressError = false, addressResults = result.data)
+                }
+                is DataResult.Error -> _uiState.update {
+                    it.copy(isAddressSearching = false, addressError = true, addressResults = emptyList())
+                }
+            }
+        }
+    }
+
+    /** Rebuilds "Favoris" and "Récents" of the empty field from the favourites and [recents]. */
+    private suspend fun refreshEmptyFieldSections(recents: List<RecentSearch>) {
+        val favorites = searchStopsUseCase("").favorites
+        val favoriteIds = favorites.mapTo(HashSet()) { it.stop.id }
+        val entries = recents.map { recent ->
+            RecentEntry(recent, recent.stopId?.takeIf { recent.type == RecentSearchType.STOP }?.let { searchStopsUseCase.resultFor(it, favoriteIds) })
+        }
+        _uiState.update { it.copy(favorites = favorites, recents = recentsNotFavorite(entries, favoriteIds)) }
+    }
+
+    // ---------------------------------------------------------------------------------------
+    // Choosing a result
+    // ---------------------------------------------------------------------------------------
+
+    /** A stop result was chosen: records it as a recent search. The caller opens it. */
+    fun onStopResultSelected(result: StopSearchResult) {
         viewModelScope.launch {
             recentSearchRepository.addRecentSearch(
                 RecentSearch(
@@ -131,66 +206,27 @@ class SearchViewModel @Inject constructor(
                 ),
             )
         }
-        return Screen.StopDetail.createRoute(stopId = result.stop.id)
     }
 
+    /** Asks again before deleting: see the confirmation dialog of the "Récents" rows. */
     fun onDeleteRecentSearch(id: Long) {
         viewModelScope.launch { recentSearchRepository.deleteRecentSearch(id) }
     }
 
-    /** Returns the route to navigate to for a recent search, or `null` if it cannot be resolved. */
-    fun onRecentSearchSelected(recent: RecentSearch): String? = when (recent.type) {
-        RecentSearchType.STOP -> recent.stopId?.let { Screen.StopDetail.createRoute(stopId = it) }
-        RecentSearchType.ADDRESS -> {
-            val lat = recent.lat
-            val lon = recent.lon
-            if (lat != null && lon != null) addressStopDetailRoute(label = recent.query, lat = lat, lon = lon) else null
-        }
+    /** Returns the route to navigate to for a recent address, or `null` if it cannot be resolved. */
+    fun onRecentAddressSelected(recent: RecentSearch): String? {
+        val lat = recent.lat ?: return null
+        val lon = recent.lon ?: return null
+        return addressStopDetailRoute(label = recent.query, lat = lat, lon = lon)
     }
 
-    // ---------------------------------------------------------------------------------------
-    // Adresse mode
-    // ---------------------------------------------------------------------------------------
-
-    /** "Rechercher une adresse" - switches sub-mode, pre-filling the query from Arrêt mode. */
-    fun onOpenAddressSearch() {
-        val prefill = _uiState.value.stopQuery
-        _uiState.update { it.copy(stopAddressSubMode = StopAddressSubMode.ADDRESS, addressQuery = prefill) }
-        runAddressSearch(prefill)
-    }
-
-    fun onCloseAddressSearch() {
-        addressSearchJob?.cancel()
-        _uiState.update {
-            it.copy(
-                stopAddressSubMode = StopAddressSubMode.STOP,
-                addressResults = emptyList(),
-                isAddressSearching = false,
-            )
-        }
-    }
-
-    fun onAddressQueryChange(query: String) {
-        _uiState.update { it.copy(addressQuery = query) }
-        runAddressSearch(query)
-    }
-
-    private fun runAddressSearch(query: String) {
-        addressSearchJob?.cancel()
-        if (query.isBlank()) {
-            _uiState.update { it.copy(addressResults = emptyList(), isAddressSearching = false) }
-            return
-        }
-        addressSearchJob = viewModelScope.launch {
-            _uiState.update { it.copy(isAddressSearching = true) }
-            delay(ADDRESS_DEBOUNCE_MS)
-            val results = geocodingRepository.searchAddresses(query, userLat, userLon).getOrNull().orEmpty()
-            _uiState.update { it.copy(isAddressSearching = false, addressResults = results) }
-        }
-    }
-
-    /** Returns the (extended, see [addressStopDetailRoute]) Stop Detail route; records recent search. */
+    /** Returns the (extended, see [addressStopDetailRoute]) Stop Detail route; records the recent search. */
     fun onAddressResultSelected(address: AddressResult): String {
+        recordAddress(address)
+        return addressStopDetailRoute(label = address.label, lat = address.lat, lon = address.lon)
+    }
+
+    private fun recordAddress(address: AddressResult) {
         viewModelScope.launch {
             recentSearchRepository.addRecentSearch(
                 RecentSearch(
@@ -204,15 +240,57 @@ class SearchViewModel @Inject constructor(
                 ),
             )
         }
-        return addressStopDetailRoute(label = address.label, lat = address.lat, lon = address.lon)
     }
 
+    /** The trailing "Itinéraire vers ce lieu" button of a stop row: the form with it as Arrivée. */
+    fun itineraryToStopRoute(result: StopSearchResult): String = Screen.Itinerary.createRoute(
+        prefillStopId = result.stop.id,
+        prefillLabel = result.stop.name,
+        prefillLat = result.stop.lat,
+        prefillLon = result.stop.lon,
+        prefillTarget = SearchPrefillTarget.ARRIVE,
+    )
+
+    /** The trailing "Itinéraire vers ce lieu" button of an address row. */
+    fun itineraryToAddressRoute(label: String, lat: Double, lon: Double): String = Screen.Itinerary.createRoute(
+        prefillLabel = label,
+        prefillLat = lat,
+        prefillLon = lon,
+        prefillTarget = SearchPrefillTarget.ARRIVE,
+    )
+
     // ---------------------------------------------------------------------------------------
-    // Incoming prefill arg (`search?query=…`)
+    // Pick mode (opened from the itinerary form)
     // ---------------------------------------------------------------------------------------
 
-    private fun applyPrefillArgs(savedStateHandle: SavedStateHandle) {
-        val query = savedStateHandle.get<String>("query")?.takeIf { it.isNotBlank() } ?: return
-        onStopQueryChange(query)
+    /** Pick mode: the endpoint for a chosen stop (also recorded as a recent search). */
+    fun pickStop(result: StopSearchResult): PickedEndpoint? {
+        val target = _uiState.value.pick ?: return null
+        onStopResultSelected(result)
+        return PickedEndpoint(target.name, result.stop.name, result.stop.lat, result.stop.lon, result.stop.id)
+    }
+
+    /** Pick mode: the endpoint for a chosen address (also recorded as a recent search). */
+    fun pickAddress(address: AddressResult): PickedEndpoint? {
+        val target = _uiState.value.pick ?: return null
+        recordAddress(address)
+        return PickedEndpoint(target.name, address.label, address.lat, address.lon, null)
+    }
+
+    /** Pick mode: a recent address, as an endpoint. */
+    fun pickRecentAddress(recent: RecentSearch): PickedEndpoint? {
+        val target = _uiState.value.pick ?: return null
+        val lat = recent.lat ?: return null
+        val lon = recent.lon ?: return null
+        return PickedEndpoint(target.name, recent.query, lat, lon, null)
+    }
+
+    /** Pick mode's "Ma position": the current fix as an endpoint, `null` without one. */
+    suspend fun pickMyPosition(): PickedEndpoint? {
+        val target = _uiState.value.pick ?: return null
+        val location = runCatching { locationProvider.getCurrentLocation() }.getOrNull()
+            ?: locationProvider.getLastKnownLocation()
+            ?: return null
+        return PickedEndpoint(target.name, MY_POSITION_LABEL, location.first, location.second, null)
     }
 }

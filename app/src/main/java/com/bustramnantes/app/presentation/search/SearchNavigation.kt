@@ -14,7 +14,7 @@ import com.bustramnantes.app.presentation.common.navigation.Screen
  * of the form `"address:<lat>:<lon>"` is still passed alongside them so `StopRepository.getStopById`
  * simply misses (rather than a blank id being ambiguous with a missing arg).
  *
- * See also [SearchViewModel.onAddressResultSelected] / [SearchViewModel.onRecentSearchSelected]
+ * See also [SearchViewModel.onAddressResultSelected] / [SearchViewModel.onRecentAddressSelected]
  * for the only two call sites.
  */
 internal fun addressStopDetailRoute(label: String, lat: Double, lon: Double): String {

@@ -86,12 +86,25 @@ fun AppNavGraph(
                 if (swap) formViewModel.onSwapItineraryFields()
                 handle.remove<Boolean>(Screen.Itinerary.ITINERARY_SWAPPED_RESULT_KEY)
             }
+            val picked by handle.getStateFlow<PickedEndpoint?>(Screen.Itinerary.PICKED_ENDPOINT_KEY, null)
+                .collectAsStateWithLifecycle()
+            LaunchedEffect(picked) {
+                val endpoint = picked ?: return@LaunchedEffect
+                formViewModel.onEndpointPicked(endpoint)
+                handle.remove<PickedEndpoint>(Screen.Itinerary.PICKED_ENDPOINT_KEY)
+            }
             ItineraryFormScreen(onNavigate = navController::navigate, viewModel = formViewModel)
         }
 
         composable(Screen.Search.ROUTE_PATTERN, arguments = Screen.Search.arguments) {
             SearchScreen(
                 onBack = { navController.popBackStack() },
+                // Pick mode: the place goes back to the form underneath, then the search closes.
+                onPicked = { endpoint ->
+                    navController.previousBackStackEntry?.savedStateHandle?.set(Screen.Itinerary.PICKED_ENDPOINT_KEY, endpoint)
+                    navController.popBackStack()
+                },
+                onNavigateToItinerary = { route -> navController.openItineraryForm(route) },
                 // Opened from Plan: the stop is selected on the map (its own sheet); from anywhere
                 // else: the Stop Detail sheet over the search, so Back returns to the results.
                 onStopChosen = { stopId ->

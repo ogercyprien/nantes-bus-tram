@@ -125,6 +125,13 @@ sealed class Screen(val route: String) {
          * too when it resumes (toggled per swap, so two swaps cancel out). Removed once applied.
          */
         const val ITINERARY_SWAPPED_RESULT_KEY = "itinerarySwappedResult"
+
+        /**
+         * A [PickedEndpoint] chosen in the search screen's pick mode (`Screen.Search` with `pick`),
+         * written on this entry's [androidx.lifecycle.SavedStateHandle] before the search pops; the
+         * form fills that field when it resumes, then removes it.
+         */
+        const val PICKED_ENDPOINT_KEY = "pickedEndpoint"
     }
 
     /** Bottom-nav tab - network Map. */

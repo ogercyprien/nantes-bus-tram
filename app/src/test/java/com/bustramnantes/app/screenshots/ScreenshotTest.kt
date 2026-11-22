@@ -17,6 +17,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onRoot
@@ -37,6 +38,9 @@ import com.bustramnantes.app.presentation.common.components.TimePill
 import com.bustramnantes.app.presentation.common.components.ToggleChip
 import com.bustramnantes.app.presentation.common.theme.BusEtTramTheme
 import com.bustramnantes.app.presentation.home.EditModeList
+import com.bustramnantes.app.presentation.search.SearchContent
+import com.bustramnantes.app.presentation.search.SearchUiState
+import com.bustramnantes.app.presentation.search.components.SearchField
 import com.bustramnantes.app.presentation.home.HomeDisruptionsUiState
 import com.bustramnantes.app.presentation.home.HomeList
 import com.bustramnantes.app.presentation.home.HomeNearbyUiState
@@ -151,6 +155,26 @@ class ScreenshotTest {
         EditModeList(state = AccueilScreenshots.content.copy(isEditMode = true), onEvent = {})
     }
 
+    @Test
+    fun recherche() = screenshot("recherche") { searchContent(RechercheScreenshots.typed) }
+
+    @Test
+    fun rechercheVide() = screenshot("recherche-vide") { searchContent(RechercheScreenshots.empty) }
+
+    @Test
+    fun recherchePick() = screenshot("recherche-pick") { searchContent(RechercheScreenshots.pick) }
+
+    @Composable
+    private fun searchContent(state: SearchUiState) {
+        Row(modifier = Modifier.padding(horizontal = 16.dp)) {
+            SearchField(value = state.query, onValueChange = {}, placeholder = "Arrêt, adresse, ligne", modifier = Modifier.weight(1f))
+        }
+        SearchContent(
+            state = state, onScopeChange = {}, onStop = {}, onAddress = {}, onRecent = {}, onDeleteRecent = {},
+            onItineraryToStop = {}, onItineraryToAddress = { _, _, _ -> }, onMyPosition = {},
+        )
+    }
+
     /** Renders [content] on the screen's ground in both themes and saves `<name>-light/dark.png`. */
     private fun screenshot(name: String, content: @Composable ColumnScope.() -> Unit) {
         var themeMode by mutableStateOf(ThemeMode.LIGHT)
@@ -168,7 +192,11 @@ class ScreenshotTest {
             }
         }
         listOf(ThemeMode.LIGHT to "light", ThemeMode.DARK to "dark").forEach { (mode, suffix) ->
-            themeMode = mode
+            // Written on the UI thread and applied at once, so the next frames recompose in that theme.
+            compose.runOnUiThread {
+                themeMode = mode
+                Snapshot.sendApplyNotifications()
+            }
             compose.mainClock.advanceTimeBy(FRAME_ADVANCE_MS)
             compose.onRoot().captureRoboImage("build/outputs/roborazzi/$name-$suffix.png")
         }

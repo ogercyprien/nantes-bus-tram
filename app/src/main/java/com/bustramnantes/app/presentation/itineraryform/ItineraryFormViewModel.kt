@@ -14,6 +14,7 @@ import com.bustramnantes.app.domain.repository.StopRepository
 import com.bustramnantes.app.domain.usecase.PHANTOM_CHECK_HORIZON
 import com.bustramnantes.app.domain.usecase.TIMETABLE_REFRESH_INTERVAL_MS
 import com.bustramnantes.app.presentation.common.navigation.ItineraryTimeMode
+import com.bustramnantes.app.presentation.common.navigation.PickedEndpoint
 import com.bustramnantes.app.presentation.common.navigation.Screen
 import com.bustramnantes.app.presentation.common.navigation.SearchPrefillTarget
 import com.bustramnantes.app.presentation.common.utils.haversineDistanceMeters
@@ -189,6 +190,29 @@ class ItineraryFormViewModel @Inject constructor(
                 departureTimeMode = mode,
                 departureDateTime = if (mode == DepartureTimeMode.NOW) null else dateTime,
             )
+        }
+    }
+
+    /**
+     * A place chosen in the search screen's pick mode ([PickedEndpoint]): its field is resolved to
+     * that stop (or, without a stop id or when the id no longer resolves, to its position).
+     */
+    fun onEndpointPicked(picked: PickedEndpoint) {
+        val target = runCatching { SearchPrefillTarget.valueOf(picked.target) }.getOrNull() ?: return
+        cancelItineraryJobs(target)
+        val asAddress = ItineraryEndpoint.FromAddress(AddressResult(label = picked.label, city = "", lat = picked.lat, lon = picked.lon))
+        viewModelScope.launch {
+            val resolved = picked.stopId?.let { stopRepository.getStopById(it) }?.let { ItineraryEndpoint.FromStop(it) } ?: asAddress
+            updateField(target) {
+                it.copy(
+                    query = picked.label,
+                    resolved = resolved,
+                    stopSuggestions = emptyList(),
+                    addressSuggestions = emptyList(),
+                    isSearchingAddress = false,
+                )
+            }
+            _uiState.update { it.copy(activeItineraryField = null) }
         }
     }
 

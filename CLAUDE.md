@@ -28,8 +28,12 @@ transit core (GTFS converter, packed network, RAPTOR, SIRI/GTFS-RT parsing, boar
   downloads the current GTFS as `<publication key>.zip` (and the SNCF GTFS as `sncf-gtfs-<feed_version>.zip`). The F-Droid recipe `scanignore`s the seed
   files, pointing at the manifest (its scanner flags them as binaries).
 - Android SDK is at `~/android-sdk` (`local.properties` has `sdk.dir`). Java/gradle work out of the box.
-- **No emulator/device is available in this sandbox** — you cannot run the app or screenshot it.
-  Verify via unit tests + compile; the user installs the APK to eyeball UI.
+- **No emulator/device is available in this sandbox** — you cannot run the app. Verify via unit tests +
+  compile, and look at screens with the **screenshot harness**: `./gradlew :app:testDebugUnitTest
+  -Pscreenshots --tests '*ScreenshotTest*'` renders the stateless content composables listed in
+  `app/src/test/.../screenshots/ScreenshotTest.kt` (Robolectric + Roborazzi, 390 × 844 dp, light and
+  dark) to `app/build/outputs/roborazzi/*.png` (read them). Excluded from the normal test run; test
+  classpath only (the release APK is unchanged). The user installs the APK for the rest (maps, motion).
 - Live opt-in tests: `LIVE_API=1 ./gradlew --no-daemon :app:testDebugUnitTest --tests '*Live…*' --rerun`
   (`--rerun`: env vars aren't task inputs).
 - `.gitignore` excludes build/`.gradle`/`.kotlin`, `local.properties`, APKs and the `oeffi/` reference
@@ -386,13 +390,26 @@ changing a rule, and keep it in step with the code.**
 
 ## Stops (search / merge)
 - **Search is accent-insensitive**: `normalizeForMatch` (NFD + strip marks + lowercase) on names,
-  filtered in memory over a per-network index. Itinerary fields share this path.
+  filtered in memory over a per-network index (substring). Itinerary fields share this path.
 - **Same-name StopPlaces ≤ 150 m apart merge into one marker** (`mergeDuplicateStops`; representative =
   most lines). `Stop.memberIds` lists every member: departures/served lines/timetables use all their
   quays, favorites on any member belong to the stop, and `getStopById` resolves member ids too. Far-apart same-name stops (two "Jean Jaurès", ~9 km) stay separate.
   `normalizeForMatch` collapses whitespace but not punctuation ("duchesse anne - chateau" ≠
   "duchesse anne-chateau").
 - Search rows resolve line badges by **short name** (`linkedLines` holds short names).
+- **The search screen** (`presentation/search/`, one field for stops and addresses): empty field =
+  "Favoris" (favourite stops), "Récents" (≤ 5, never a favourite stop, `recentsNotFavorite`; long-press
+  asks before deleting), "À proximité" (3 nearest, with distance); no catalogue dump. Typed = chips
+  "Tout / Arrêts / Adresses" (reset on clear), "Arrêts" (repository order; a favourite only when its
+  name matches, star disc, `SearchStopsUseCase` no longer pins them) and "Adresses" (Géoplateforme,
+  ≥ 3 chars, 300 ms debounce, 5 under "Tout"; offline: "Recherche d'adresses indisponible hors
+  connexion", stops stay). Matched part in bold (`highlightRanges`, accent-insensitive, mapped back to
+  the name); addresses on two lines (`splitAddressLabel`: street / "44000 Nantes"). Each row has a
+  tonal "Itinéraire vers ce lieu" button (the form with it as Arrivée).
+- **Pick mode** (`search?pick=DEPART|ARRIVE`, for the itinerary form): placeholder "Départ" /
+  "Arrivée", "Ma position" first, no trailing buttons; the chosen place goes back as a
+  `PickedEndpoint` (Parcelable) on the Itinerary entry's `SavedStateHandle`
+  (`Screen.Itinerary.PICKED_ENDPOINT_KEY`, consumed in `AppNavGraph` → `ItineraryFormViewModel.onEndpointPicked`).
 
 ## Navigation
 - 3 bottom-nav tabs (`BottomNavTab`): Accueil (`home`), Itinéraire (`Screen.Itinerary`, the form,
@@ -533,7 +550,7 @@ changing a rule, and keep it in step with the code.**
 ## Feature state (implemented)
 Map with our own drawing of the Naolib lines (side by side, from GTFS + OSM, offline) + line-number labels + stops,
 and the open stop's quays with "where to board" bubbles (also at every boarding/alighting quay on the itinerary maps);
-unified search (stops/addresses/itinerary); stop detail with all lines/directions (terminus-aware),
+one-field search (stops and addresses, opened from Accueil and Plan); stop detail with all lines/directions (terminus-aware),
 "Provisoire" boards and short-run labels; theoretical timetables (local); itinerary results and journey detail on a map (street-accurate ride
 paths from OSM, side-by-side lanes for shared paths); favorites (stop / stop+line /
 stop+line+direction) with per-departure line badges; home widget (one awaited SIRI request per refresh
@@ -547,7 +564,7 @@ Tests (`:transit`): `GtfsConverterTest`, `RaptorTest`, `RealtimeTest`,
 `RealNetworkBenchmarkTest` (seed network), `RideShapesTest`, `LineMapRegressionTest`, `LineMapFormatTest`
 (opt-in renderer: `LineMapComparisonTest`). Tests (`:app`): `NetworkIndexTest`, `FavoriteRekeyerTest`,
 `StopMergeTest`, `RealtimeGatewayTest`, `RequestBudgetTest`, `LocalItineraryRepositoryTest`,
-`JourneyPhantomCheckTest`, `JourneyWalkTrimmingTest`, `DepartureGroupingTest`, `PhantomDeparturesTest`, `HomeFormattingTest`, `FavoriteGroupsTest`,
+`JourneyPhantomCheckTest`, `JourneyWalkTrimmingTest`, `DepartureGroupingTest`, `PhantomDeparturesTest`, `HomeFormattingTest`, `FavoriteGroupsTest`, `SearchStopsUseCaseTest`, `SearchSectionsTest`, `HighlightRangesTest`, `SplitAddressLabelTest`,
 `LiveApiShapeDecodingTest`, `ErrorMessagesTest`, `ItineraryTimeShiftTest`,
 `JourneyShareTextTest`, `TimetableHourBlocksTest`, `StopDetailFavoritesTest`, `GtfsRtDisruptionRepositoryTest`,
 `DisruptionRelevanceTest`, `StreetWalkPlanningTest`, `JourneyMapModelTest` (+ `JourneyBubblesTest`), `OptionLanesTest`, `LineMapLayersTest`,
