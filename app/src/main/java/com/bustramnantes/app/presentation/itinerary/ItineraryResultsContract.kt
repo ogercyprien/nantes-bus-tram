@@ -7,7 +7,7 @@ import com.bustramnantes.app.domain.model.Journey
 import com.bustramnantes.app.domain.model.JourneySection
 import com.bustramnantes.app.domain.model.Line
 import com.bustramnantes.app.presentation.common.navigation.ItineraryTimeMode
-import com.bustramnantes.app.presentation.itineraryform.DepartureTimeMode
+import com.bustramnantes.app.presentation.common.utils.DepartureTimeMode
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
 

@@ -38,6 +38,10 @@ import com.bustramnantes.app.presentation.common.components.TimePill
 import com.bustramnantes.app.presentation.common.components.ToggleChip
 import com.bustramnantes.app.presentation.common.theme.BusEtTramTheme
 import com.bustramnantes.app.presentation.home.EditModeList
+import com.bustramnantes.app.presentation.itineraryform.FavoriteDestination
+import com.bustramnantes.app.presentation.itineraryform.ItineraryEndpoint
+import com.bustramnantes.app.presentation.itineraryform.ItineraryFormContent
+import com.bustramnantes.app.presentation.itineraryform.ItineraryFormUiState
 import com.bustramnantes.app.presentation.search.SearchContent
 import com.bustramnantes.app.presentation.search.SearchUiState
 import com.bustramnantes.app.presentation.search.components.SearchField
@@ -172,6 +176,27 @@ class ScreenshotTest {
         SearchContent(
             state = state, onScopeChange = {}, onStop = {}, onAddress = {}, onRecent = {}, onDeleteRecent = {},
             onItineraryToStop = {}, onItineraryToAddress = { _, _, _ -> }, onMyPosition = {},
+        )
+    }
+
+    @Test
+    fun formulaire() = screenshot("formulaire") {
+        val commerce = com.bustramnantes.app.domain.model.Stop("c", "Commerce", 47.21, -1.56, emptyList(), false)
+        val leon = com.bustramnantes.app.domain.model.Stop("l", "Léon Jost", 47.21, -1.56, emptyList(), false)
+        val rennes = com.bustramnantes.app.domain.model.Stop("r", "Rond-Point de Rennes", 47.21, -1.56, emptyList(), false)
+        ItineraryFormContent(
+            state = ItineraryFormUiState(
+                from = ItineraryEndpoint.CurrentLocation,
+                departureTimeMode = com.bustramnantes.app.presentation.common.utils.DepartureTimeMode.DEPART_AT,
+                departureDateTime = kotlinx.datetime.LocalDateTime(2026, 11, 19, 17, 57),
+                recentTrips = listOf(
+                    com.bustramnantes.app.domain.model.RecentTrip(1, "Commerce", 0.0, 0.0, "c", "12 avenue Camus", 0.0, 0.0, null, 0),
+                    com.bustramnantes.app.domain.model.RecentTrip(2, "Rond-Point de Rennes", 0.0, 0.0, "r", "Delorme", 0.0, 0.0, null, 0),
+                ),
+                favoriteDestinations = listOf(leon, rennes, commerce).map(::FavoriteDestination),
+            ),
+            onPick = {}, onSwap = {}, onTravelTimeChange = { _, _ -> }, onSearch = {},
+            onRecentTrip = {}, onDeleteRecentTrip = {}, onFavoriteDestination = {},
         )
     }
 

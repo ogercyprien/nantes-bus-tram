@@ -1,163 +1,247 @@
 package com.bustramnantes.app.presentation.itineraryform
 
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.SwapVert
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.bustramnantes.app.domain.model.AddressResult
+import androidx.compose.ui.unit.sp
+import com.bustramnantes.app.domain.model.RecentTrip
 import com.bustramnantes.app.domain.model.Stop
+import com.bustramnantes.app.presentation.common.components.AppCard
+import com.bustramnantes.app.presentation.common.components.ChoiceChip
+import com.bustramnantes.app.presentation.common.components.IconDisc
+import com.bustramnantes.app.presentation.common.components.SectionHeader
+import com.bustramnantes.app.presentation.common.components.TravelTimeSelector
 import com.bustramnantes.app.presentation.common.navigation.SearchPrefillTarget
-import com.bustramnantes.app.presentation.search.components.DepartureTimePickerDialog
-import com.bustramnantes.app.presentation.itineraryform.components.ItineraryFieldTextField
-import com.bustramnantes.app.presentation.itineraryform.components.ItinerarySuggestionsList
+import com.bustramnantes.app.presentation.common.utils.DepartureTimeMode
+import com.bustramnantes.app.presentation.common.theme.extendedColors
 import kotlinx.datetime.LocalDateTime
 
 /**
- * The itinerary form: Départ/Arrivée fields, swap button, travel-time chooser (maintenant /
- * partir à / arriver à), and the "Chercher" CTA that hands off to the itinerary_results route.
+ * The itinerary form, stateless (also rendered by the screenshot tests): the from / to card (each
+ * row opens the search in pick mode, the swap button inside the card), the inline travel time,
+ * "Chercher" right under it, then "Trajets récents" and "Vers un favori".
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ItineraryFormContent(
-    uiState: ItineraryFormUiState,
-    onQueryChange: (SearchPrefillTarget, String) -> Unit,
-    onFocusChanged: (SearchPrefillTarget, Boolean) -> Unit,
-    onStopSelected: (SearchPrefillTarget, Stop) -> Unit,
-    onAddressSelected: (SearchPrefillTarget, AddressResult) -> Unit,
+    state: ItineraryFormUiState,
+    onPick: (SearchPrefillTarget) -> Unit,
     onSwap: () -> Unit,
+    onTravelTimeChange: (DepartureTimeMode, LocalDateTime?) -> Unit,
     onSearch: () -> Unit,
-    onOpenDepartureTimePicker: () -> Unit,
-    onDismissDepartureTimePicker: () -> Unit,
-    onDepartureTimeSelected: (DepartureTimeMode, LocalDateTime?) -> Unit,
+    onRecentTrip: (RecentTrip) -> Unit,
+    onDeleteRecentTrip: (Long) -> Unit,
+    onFavoriteDestination: (Stop) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    // Picking a suggestion resolves the field, so the keyboard has no more purpose here. Dismiss it
-    // (and drop focus) on selection: otherwise it lingers open over the now-bottom-anchored
-    // "Chercher" button, hiding it. (The button correctly rises above the keyboard *while* typing;
-    // this only handles the post-selection state.)
-    val keyboardController = LocalSoftwareKeyboardController.current
-    val focusManager = LocalFocusManager.current
+    var pendingDelete by remember { mutableStateOf<RecentTrip?>(null) }
+    pendingDelete?.let { trip ->
+        AlertDialog(
+            onDismissRequest = { pendingDelete = null },
+            title = { Text("Supprimer ce trajet ?") },
+            text = { Text("${trip.fromLabel} - ${trip.toLabel}") },
+            confirmButton = {
+                TextButton(onClick = {
+                    onDeleteRecentTrip(trip.id)
+                    pendingDelete = null
+                }) { Text("Supprimer") }
+            },
+            dismissButton = { TextButton(onClick = { pendingDelete = null }) { Text("Annuler") } },
+        )
+    }
 
     Column(
         modifier = modifier
             .fillMaxSize()
-            .padding(16.dp),
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(modifier = Modifier.weight(1f)) {
-                ItineraryFieldTextField(
-                    state = uiState.departField,
-                    onQueryChange = { onQueryChange(SearchPrefillTarget.DEPART, it) },
-                    onFocusChanged = { onFocusChanged(SearchPrefillTarget.DEPART, it) },
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                ItineraryFieldTextField(
-                    state = uiState.arriveField,
-                    onQueryChange = { onQueryChange(SearchPrefillTarget.ARRIVE, it) },
-                    onFocusChanged = { onFocusChanged(SearchPrefillTarget.ARRIVE, it) },
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-            IconButton(onClick = onSwap) {
-                Icon(Icons.Default.SwapVert, contentDescription = "Inverser départ et arrivée")
-            }
-        }
-
-        // A scheduled mode with no instant can't happen through the picker (it always confirms one),
-        // but fall back to the "maintenant" wording rather than showing a half-empty sentence.
-        val departureSummary = when (uiState.departureTimeMode) {
-            DepartureTimeMode.NOW -> "Partir maintenant"
-            DepartureTimeMode.DEPART_AT -> uiState.departureDateTime?.let {
-                "Partir le ${it.dayOfMonth.pad2()}/${it.monthNumber.pad2()} à ${it.hour.pad2()}:${it.minute.pad2()}"
-            } ?: "Partir maintenant"
-
-            DepartureTimeMode.ARRIVE_BY -> uiState.departureDateTime?.let {
-                "Arriver à ${it.hour.pad2()}:${it.minute.pad2()} le ${it.dayOfMonth.pad2()}/${it.monthNumber.pad2()}"
-            } ?: "Partir maintenant"
-        }
-        Surface(
-            onClick = onOpenDepartureTimePicker,
-            shape = RoundedCornerShape(20.dp),
-            color = MaterialTheme.colorScheme.secondaryContainer,
-            modifier = Modifier.padding(vertical = 12.dp),
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Schedule,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = departureSummary,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSecondaryContainer,
-                )
-            }
-        }
-
-        if (uiState.isDepartureTimePickerOpen) {
-            DepartureTimePickerDialog(
-                initialMode = uiState.departureTimeMode,
-                initialDateTime = uiState.departureDateTime,
-                onConfirm = onDepartureTimeSelected,
-                onDismiss = onDismissDepartureTimePicker,
-                feedEnd = uiState.scheduleFeedEnd,
-            )
-        }
-
-        val activeField = uiState.activeItineraryField
-        if (activeField != null) {
-            val fieldState = if (activeField == SearchPrefillTarget.DEPART) uiState.departField else uiState.arriveField
-            ItinerarySuggestionsList(
-                fieldState = fieldState,
-                onStopSelected = {
-                    keyboardController?.hide()
-                    focusManager.clearFocus()
-                    onStopSelected(activeField, it)
-                },
-                onAddressSelected = {
-                    keyboardController?.hide()
-                    focusManager.clearFocus()
-                    onAddressSelected(activeField, it)
-                },
-                modifier = Modifier.weight(1f),
-            )
-        } else {
-            Spacer(modifier = Modifier.weight(1f))
-        }
-
+        EndpointsCard(state = state, onPick = onPick, onSwap = onSwap)
+        TravelTimeSelector(
+            mode = state.departureTimeMode,
+            dateTime = state.departureDateTime,
+            feedEnd = state.scheduleFeedEnd,
+            onChange = onTravelTimeChange,
+        )
         Button(
             onClick = onSearch,
-            enabled = uiState.canSearchJourneys,
-            modifier = Modifier.fillMaxWidth(),
+            enabled = state.canSearchJourneys && !state.isLocating,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(52.dp),
         ) {
-            Text("Chercher")
+            if (state.isLocating) {
+                CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(20.dp))
+            } else {
+                Text("Chercher", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+        if (state.recentTrips.isNotEmpty()) {
+            Column {
+                SectionHeader("Trajets récents", horizontalPadding = 0.dp)
+                state.recentTrips.forEach { trip ->
+                    RecentTripRow(trip, onClick = { onRecentTrip(trip) }, onLongClick = { pendingDelete = trip })
+                }
+            }
+        }
+        if (state.favoriteDestinations.isNotEmpty()) {
+            Column {
+                SectionHeader("Vers un favori", horizontalPadding = 0.dp)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    state.favoriteDestinations.forEach { destination ->
+                        ChoiceChip(
+                            label = destination.stop.name,
+                            selected = state.to?.stopId == destination.stop.id,
+                            onClick = { onFavoriteDestination(destination.stop) },
+                        )
+                    }
+                }
+            }
         }
     }
 }
 
-private fun Int.pad2() = toString().padStart(2, '0')
+/** Départ and Arrivée in one card, a divider between them, the swap button on the right edge. */
+@Composable
+private fun EndpointsCard(state: ItineraryFormUiState, onPick: (SearchPrefillTarget) -> Unit, onSwap: () -> Unit) {
+    AppCard(modifier = Modifier.fillMaxWidth()) {
+        Box {
+            Column(modifier = Modifier.padding(start = 16.dp, end = 56.dp, top = 4.dp, bottom = 4.dp)) {
+                EndpointRow(target = SearchPrefillTarget.DEPART, endpoint = state.from, onClick = { onPick(SearchPrefillTarget.DEPART) })
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                EndpointRow(target = SearchPrefillTarget.ARRIVE, endpoint = state.to, onClick = { onPick(SearchPrefillTarget.ARRIVE) })
+            }
+            IconButton(
+                onClick = onSwap,
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .padding(end = 6.dp)
+                    .size(44.dp),
+            ) {
+                Icon(Icons.Filled.SwapVert, contentDescription = "Inverser départ et arrivée")
+            }
+        }
+    }
+}
+
+/** One end: its marker (green dot / dark square), "Départ" / "Arrivée" over the value. */
+@Composable
+private fun EndpointRow(target: SearchPrefillTarget, endpoint: ItineraryEndpoint?, onClick: () -> Unit) {
+    val label = if (target == SearchPrefillTarget.DEPART) "Départ" else "Arrivée"
+    val value = endpoint?.label
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 52.dp)
+            .combinedClickableRow(onClick)
+            .semantics(mergeDescendants = true) {
+                role = Role.Button
+                contentDescription = "$label : ${value ?: "à choisir"}"
+            },
+    ) {
+        if (target == SearchPrefillTarget.DEPART) {
+            Box(Modifier.size(10.dp).background(MaterialTheme.extendedColors.startDot, CircleShape))
+        } else {
+            Box(Modifier.size(10.dp).background(MaterialTheme.colorScheme.onSurface, RoundedCornerShape(2.dp)))
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(modifier = Modifier.padding(vertical = 6.dp)) {
+            Text(text = label, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(
+                text = value ?: "Arrêt ou adresse",
+                fontSize = 16.sp,
+                fontWeight = if (value != null) FontWeight.Medium else FontWeight.Normal,
+                color = if (value != null) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+/** "Commerce → 12 avenue Camus" (an arrow icon, not a glyph), the history disc on the left. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun RecentTripRow(trip: RecentTrip, onClick: () -> Unit, onLongClick: () -> Unit) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 52.dp)
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+            .semantics(mergeDescendants = true) { contentDescription = "Trajet de ${trip.fromLabel} à ${trip.toLabel}" },
+    ) {
+        IconDisc(icon = Icons.Filled.History)
+        Spacer(Modifier.width(12.dp))
+        Text(
+            text = trip.fromLabel,
+            fontSize = 15.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false),
+        )
+        Icon(
+            Icons.AutoMirrored.Filled.ArrowForward,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.outline,
+            modifier = Modifier.padding(horizontal = 6.dp).size(16.dp),
+        )
+        Text(
+            text = trip.toLabel,
+            fontSize = 15.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false),
+        )
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+private fun Modifier.combinedClickableRow(onClick: () -> Unit): Modifier = combinedClickable(onClick = onClick)

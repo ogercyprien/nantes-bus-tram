@@ -379,14 +379,14 @@ changing a rule, and keep it in step with the code.**
   friendly French message (`CONNECTIVITY_ERROR_MESSAGE`) — never surface raw `Throwable.message`.
 
 ## Room
-- `AppDatabase` is at **version 6**: only `favorites` and `recent_search` (user data); stops/lines are
-  never stored (they come from the network). Migrations 1→6 are all additive (v2 `directionName`, v3
-  the `recent_search` table, v4 `lineTextColor`, v5 recent-search `lat`/`lon`, v6 `legacyStopId`), all
-  registered in `di/DatabaseModule`. `exportSchema = false`. Never use destructive migration (favorites
+- `AppDatabase` is at **version 7**: only `favorites`, `recent_search` and `recent_trip` (user data);
+  stops/lines are never stored (they come from the network). Migrations 1→7 are all additive (v2
+  `directionName`, v3 the `recent_search` table, v4 `lineTextColor`, v5 recent-search `lat`/`lon`, v6
+  `legacyStopId`, v7 the `recent_trip` table), all registered in `di/DatabaseModule`. `exportSchema = false`. Never use destructive migration (favorites
   are user data).
 - `FavoriteRekeyer` (startup, idempotent): a favorite whose StopPlace id a newer GTFS publication
   retired moves to a same-name StopPlace (the one serving its line/direction, else the first) and keeps
-  the old id in `legacyStopId`; recent searches are rewritten the same way.
+  the old id in `legacyStopId`; recent searches and the ends of recent trips are rewritten the same way.
 
 ## Stops (search / merge)
 - **Search is accent-insensitive**: `normalizeForMatch` (NFD + strip marks + lowercase) on names,
@@ -489,6 +489,18 @@ changing a rule, and keep it in step with the code.**
 - Home card menu "Modifier" (and the pencil of Accueil's edit mode) opens Stop Detail with
   `editFavoriteId` (route arg) -> editor up at once.
 
+## Itinerary form (`presentation/itineraryform/`, the Itinéraire tab)
+- From / to card: each row opens the search in pick mode, swap button inside the card. The Départ
+  defaults to "Ma position" (`ItineraryEndpoint.CurrentLocation`) with the location permission and
+  no prefill, resolved only on "Chercher" (none: snackbar "Position introuvable…").
+- Travel time inline: `TravelTimeSelector` (`common/components`, segmented "Maintenant / Partir à /
+  Arriver à", date and time buttons, `formatShortFrenchDate`), applied at once. "Chercher" right
+  under it. `DepartureTimeMode` lives in `common/utils/TravelTime.kt`.
+- "Trajets récents" (`RecentTripRepository`, ≤ 10 kept, 5 shown, same ends = one row, long-press
+  deletes; a "Ma position" trip is never recorded, `recentTripOf`) and "Vers un favori" chips.
+- Route arguments are encoded by `encodeRouteArg` (pure, same as `Uri.encode`) so route builders run
+  in JVM tests.
+
 ## Accueil (`presentation/home/`)
 - One list: read-only search pill (→ `openSearch`) + settings, the disruption banner, the header
   "Favoris · temps réel à HH:mm" / "· horaires théoriques" / "· hors connexion" (`favoritesHeader`,
@@ -564,7 +576,7 @@ Tests (`:transit`): `GtfsConverterTest`, `RaptorTest`, `RealtimeTest`,
 `RealNetworkBenchmarkTest` (seed network), `RideShapesTest`, `LineMapRegressionTest`, `LineMapFormatTest`
 (opt-in renderer: `LineMapComparisonTest`). Tests (`:app`): `NetworkIndexTest`, `FavoriteRekeyerTest`,
 `StopMergeTest`, `RealtimeGatewayTest`, `RequestBudgetTest`, `LocalItineraryRepositoryTest`,
-`JourneyPhantomCheckTest`, `JourneyWalkTrimmingTest`, `DepartureGroupingTest`, `PhantomDeparturesTest`, `HomeFormattingTest`, `FavoriteGroupsTest`, `SearchStopsUseCaseTest`, `SearchSectionsTest`, `HighlightRangesTest`, `SplitAddressLabelTest`,
+`JourneyPhantomCheckTest`, `JourneyWalkTrimmingTest`, `DepartureGroupingTest`, `PhantomDeparturesTest`, `HomeFormattingTest`, `FavoriteGroupsTest`, `SearchStopsUseCaseTest`, `SearchSectionsTest`, `HighlightRangesTest`, `SplitAddressLabelTest`, `ItineraryFormViewModelTest`, `RecentTripRepositoryTest`, `ShortFrenchDateTest`, `RouteEncodingTest`,
 `LiveApiShapeDecodingTest`, `ErrorMessagesTest`, `ItineraryTimeShiftTest`,
 `JourneyShareTextTest`, `TimetableHourBlocksTest`, `StopDetailFavoritesTest`, `GtfsRtDisruptionRepositoryTest`,
 `DisruptionRelevanceTest`, `StreetWalkPlanningTest`, `JourneyMapModelTest` (+ `JourneyBubblesTest`), `OptionLanesTest`, `LineMapLayersTest`,

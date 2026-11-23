@@ -151,7 +151,7 @@ class ItineraryFiltersTest {
         }
         assertEquals(
             com.bustramnantes.app.domain.model.ItineraryTimePreference.Now,
-            timePreferenceOf(com.bustramnantes.app.presentation.itineraryform.DepartureTimeMode.ARRIVE_BY, null),
+            timePreferenceOf(com.bustramnantes.app.presentation.common.utils.DepartureTimeMode.ARRIVE_BY, null),
         )
     }
 }

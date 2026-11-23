@@ -2,6 +2,7 @@ package com.bustramnantes.app.data.repository
 
 import com.bustramnantes.app.data.local.dao.FavoriteDao
 import com.bustramnantes.app.data.local.dao.RecentSearchDao
+import com.bustramnantes.app.data.local.dao.RecentTripDao
 import com.bustramnantes.app.data.local.entity.FavoriteEntity
 import com.bustramnantes.app.data.network.NetworkIndex
 import com.bustramnantes.app.data.network.TransitNetworkRepository
@@ -17,8 +18,8 @@ import javax.inject.Singleton
  * nothing to do as long as every saved id still resolves.
  *
  * A favorite whose stop id the network no longer knows moves to a StopPlace bearing the same name
- * ([rekeyFavorite] picks among them) and keeps the retired id in `legacyStopId`. Recent searches are
- * simply rewritten (they hold nothing else of value). With no same-name StopPlace the favorite is left
+ * ([rekeyFavorite] picks among them) and keeps the retired id in `legacyStopId`. Recent searches and the
+ * ends of recent trips are simply rewritten (they hold nothing else of value). With no same-name StopPlace the favorite is left
  * alone: it keeps showing its saved name, without departures.
  */
 @Singleton
@@ -26,6 +27,7 @@ class FavoriteRekeyer @Inject constructor(
     private val networkRepository: TransitNetworkRepository,
     private val favoriteDao: FavoriteDao,
     private val recentSearchDao: RecentSearchDao,
+    private val recentTripDao: RecentTripDao,
 ) {
     suspend fun run() {
         val index = networkRepository.index()
@@ -38,6 +40,17 @@ class FavoriteRekeyer @Inject constructor(
             candidatesNamed(entry.query, index).firstOrNull()?.let { entry.copy(stopId = it.stopPlaceId) }
         }
         if (updatedRecents.isNotEmpty()) recentSearchDao.updateAll(updatedRecents)
+
+        // Recent trips: each end that is a retired stop moves to a same-name StopPlace (else it
+        // keeps its id; the planner then falls back to the end's position).
+        fun rekeyEnd(stopId: String?, label: String): String? =
+            if (stopId == null || index.stop(stopId) != null) stopId else candidatesNamed(label, index).firstOrNull()?.stopPlaceId ?: stopId
+        val updatedTrips = recentTripDao.getAll().mapNotNull { trip ->
+            val from = rekeyEnd(trip.fromStopId, trip.fromLabel)
+            val to = rekeyEnd(trip.toStopId, trip.toLabel)
+            if (from == trip.fromStopId && to == trip.toStopId) null else trip.copy(fromStopId = from, toStopId = to)
+        }
+        if (updatedTrips.isNotEmpty()) recentTripDao.updateAll(updatedTrips)
     }
 
     private fun candidatesNamed(name: String, index: NetworkIndex): List<RekeyCandidate> {

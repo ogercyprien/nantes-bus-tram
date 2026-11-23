@@ -93,7 +93,11 @@ fun AppNavGraph(
                 formViewModel.onEndpointPicked(endpoint)
                 handle.remove<PickedEndpoint>(Screen.Itinerary.PICKED_ENDPOINT_KEY)
             }
-            ItineraryFormScreen(onNavigate = navController::navigate, viewModel = formViewModel)
+            ItineraryFormScreen(
+                onNavigate = navController::navigate,
+                onPick = { target -> navController.openSearch(pick = target) },
+                viewModel = formViewModel,
+            )
         }
 
         composable(Screen.Search.ROUTE_PATTERN, arguments = Screen.Search.arguments) {

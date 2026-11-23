@@ -36,7 +36,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import com.bustramnantes.app.domain.util.lastSchedulableDate
-import com.bustramnantes.app.presentation.itineraryform.DepartureTimeMode
+import com.bustramnantes.app.presentation.common.utils.DepartureTimeMode
 import kotlinx.datetime.Clock
 import kotlinx.datetime.Instant
 import kotlinx.datetime.LocalDate

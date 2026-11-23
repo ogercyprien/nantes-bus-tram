@@ -10,6 +10,8 @@ import com.bustramnantes.app.domain.repository.ScheduleCoverageRepository
 import com.bustramnantes.app.data.repository.LineRepositoryImpl
 import com.bustramnantes.app.data.repository.NetworkConnectivityObserverImpl
 import com.bustramnantes.app.data.repository.RecentSearchRepositoryImpl
+import com.bustramnantes.app.data.repository.RecentTripRepositoryImpl
+import com.bustramnantes.app.domain.repository.RecentTripRepository
 import com.bustramnantes.app.data.repository.StopRepositoryImpl
 import com.bustramnantes.app.data.repository.TheoreticalTimetableRepositoryImpl
 import com.bustramnantes.app.data.repository.TimetableRepositoryImpl
@@ -77,6 +79,10 @@ abstract class RepositoryModule {
     @Binds
     @Singleton
     abstract fun bindRecentSearchRepository(impl: RecentSearchRepositoryImpl): RecentSearchRepository
+
+    @Binds
+    @Singleton
+    abstract fun bindRecentTripRepository(impl: RecentTripRepositoryImpl): RecentTripRepository
 
     @Binds
     @Singleton

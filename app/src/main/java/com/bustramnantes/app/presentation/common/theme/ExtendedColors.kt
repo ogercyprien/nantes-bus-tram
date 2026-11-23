@@ -19,6 +19,7 @@ import androidx.compose.ui.graphics.Color
  * @property warningContainer disruption banner and one-line disruption rows.
  * @property onWarningContainer text and icons on [warningContainer].
  * @property warningText a one-line disruption text inside a card (on the card colour).
+ * @property startDot the green dot of a trip's Départ (form, results, maps), same in both themes.
  */
 @Immutable
 data class ExtendedColors(
@@ -29,10 +30,14 @@ data class ExtendedColors(
     val warningContainer: Color,
     val onWarningContainer: Color,
     val warningText: Color,
+    val startDot: Color = StartGreen,
 )
 
 /** Green of the live dot, shared by both themes and by the widget. */
 internal val LiveGreen = Color(0xFF10B981)
+
+/** Green of the Départ dot. */
+internal val StartGreen = Color(0xFF2F9E44)
 
 internal val LightExtendedColors = ExtendedColors(
     fieldBorder = Color(0xFFC9D2D8),

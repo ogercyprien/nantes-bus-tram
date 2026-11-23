@@ -1,6 +1,5 @@
 package com.bustramnantes.app.presentation.common.navigation
 
-import android.net.Uri
 import androidx.navigation.NamedNavArgument
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavType
@@ -61,7 +60,7 @@ sealed class Screen(val route: String) {
                 pick?.let { add("pick" to it.name) }
             }
             if (params.isEmpty()) return BASE_ROUTE
-            return "$BASE_ROUTE?" + params.joinToString("&") { (key, value) -> "$key=${Uri.encode(value)}" }
+            return "$BASE_ROUTE?" + params.joinToString("&") { (key, value) -> "$key=${encodeRouteArg(value)}" }
         }
 
         fun queryFrom(entry: NavBackStackEntry): String? = entry.arguments?.getString("query")
@@ -103,7 +102,7 @@ sealed class Screen(val route: String) {
                 prefillTarget?.let { add("prefillTarget" to it.name) }
             }
             if (params.isEmpty()) return BASE_ROUTE
-            val query = params.joinToString("&") { (key, value) -> "$key=${Uri.encode(value)}" }
+            val query = params.joinToString("&") { (key, value) -> "$key=${encodeRouteArg(value)}" }
             return "$BASE_ROUTE?$query"
         }
 
@@ -184,7 +183,7 @@ sealed class Screen(val route: String) {
             lowered: Boolean = false,
             editFavoriteId: String? = null,
         ): String {
-            val base = "stop_detail/${Uri.encode(stopId)}"
+            val base = "stop_detail/${encodeRouteArg(stopId)}"
             val params = buildList {
                 lineId?.let { add("lineId" to it) }
                 direction?.let { add("direction" to it) }
@@ -195,7 +194,7 @@ sealed class Screen(val route: String) {
                 editFavoriteId?.let { add("editFavoriteId" to it) }
             }
             if (params.isEmpty()) return base
-            val query = params.joinToString("&") { (key, value) -> "$key=${Uri.encode(value)}" }
+            val query = params.joinToString("&") { (key, value) -> "$key=${encodeRouteArg(value)}" }
             return "$base?$query"
         }
 
@@ -270,7 +269,7 @@ sealed class Screen(val route: String) {
                 if (timeMode != ItineraryTimeMode.NOW) add("timeMode" to timeMode.name)
                 departureAt?.let { add("departureAt" to it) }
             }
-            val query = params.joinToString("&") { (key, value) -> "$key=${Uri.encode(value)}" }
+            val query = params.joinToString("&") { (key, value) -> "$key=${encodeRouteArg(value)}" }
             return "$BASE_ROUTE?$query"
         }
 
@@ -324,14 +323,14 @@ sealed class Screen(val route: String) {
             stopName: String? = null,
             highlight: String? = null,
         ): String {
-            val base = "timetable/${Uri.encode(stopId)}/${Uri.encode(lineNumber)}/$directionId"
+            val base = "timetable/${encodeRouteArg(stopId)}/${encodeRouteArg(lineNumber)}/$directionId"
             val params = buildList {
                 date?.let { add("date" to it.toString()) }
                 stopName?.let { add("stopName" to it) }
                 highlight?.let { add("highlight" to it) }
             }
             if (params.isEmpty()) return base
-            val query = params.joinToString("&") { (key, value) -> "$key=${Uri.encode(value)}" }
+            val query = params.joinToString("&") { (key, value) -> "$key=${encodeRouteArg(value)}" }
             return "$base?$query"
         }
 
@@ -365,3 +364,25 @@ enum class SearchPrefillTarget {
     DEPART,
     ARRIVE,
 }
+
+/**
+ * Percent-encodes a route argument exactly like `android.net.Uri.encode` (UTF-8, every byte but
+ * `A-Z a-z 0-9 _ - ! . ~ ' ( ) *` escaped, space as `%20`), which Navigation decodes; pure Kotlin
+ * so the route builders also run in JVM unit tests.
+ */
+fun encodeRouteArg(value: String): String = buildString {
+    value.toByteArray(Charsets.UTF_8).forEach { byte ->
+        val c = byte.toInt() and 0xFF
+        val ch = c.toChar()
+        if (c < 0x80 && (ch.isLetterOrDigit() || ch in UNRESERVED)) {
+            append(ch)
+        } else {
+            append('%')
+            append(HEX[c shr 4])
+            append(HEX[c and 0x0F])
+        }
+    }
+}
+
+private const val UNRESERVED = "_-!.~'()*"
+private const val HEX = "0123456789ABCDEF"

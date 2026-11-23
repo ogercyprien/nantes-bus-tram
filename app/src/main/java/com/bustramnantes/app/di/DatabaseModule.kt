@@ -5,6 +5,7 @@ import androidx.room.Room
 import com.bustramnantes.app.data.local.AppDatabase
 import com.bustramnantes.app.data.local.dao.FavoriteDao
 import com.bustramnantes.app.data.local.dao.RecentSearchDao
+import com.bustramnantes.app.data.local.dao.RecentTripDao
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -27,6 +28,7 @@ object DatabaseModule {
                 AppDatabase.MIGRATION_3_4,
                 AppDatabase.MIGRATION_4_5,
                 AppDatabase.MIGRATION_5_6,
+                AppDatabase.MIGRATION_6_7,
             )
             .build()
 
@@ -35,4 +37,7 @@ object DatabaseModule {
 
     @Provides
     fun provideRecentSearchDao(database: AppDatabase): RecentSearchDao = database.recentSearchDao()
+
+    @Provides
+    fun provideRecentTripDao(database: AppDatabase): RecentTripDao = database.recentTripDao()
 }

@@ -6,11 +6,13 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.bustramnantes.app.data.local.dao.FavoriteDao
 import com.bustramnantes.app.data.local.dao.RecentSearchDao
+import com.bustramnantes.app.data.local.dao.RecentTripDao
+import com.bustramnantes.app.data.local.entity.RecentTripEntity
 import com.bustramnantes.app.data.local.entity.FavoriteEntity
 import com.bustramnantes.app.data.local.entity.RecentSearchEntity
 
 /**
- * The app's single Room database: favorites and recent searches - user data, fully local, no remote
+ * The app's single Room database: favorites, recent searches and recent trips - user data, fully local, no remote
  * sync. Stops and lines are never stored here: they come from the packed GTFS network (see
  * `TransitNetworkRepository`). Every migration is additive; never fall back to a destructive one.
  */
@@ -18,13 +20,15 @@ import com.bustramnantes.app.data.local.entity.RecentSearchEntity
     entities = [
         FavoriteEntity::class,
         RecentSearchEntity::class,
+        RecentTripEntity::class,
     ],
-    version = 6,
+    version = 7,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun favoriteDao(): FavoriteDao
     abstract fun recentSearchDao(): RecentSearchDao
+    abstract fun recentTripDao(): RecentTripDao
 
     companion object {
         const val DATABASE_NAME = "bus_et_tram.db"
@@ -86,6 +90,22 @@ abstract class AppDatabase : RoomDatabase() {
         val MIGRATION_5_6: Migration = object : Migration(5, 6) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE favorites ADD COLUMN legacyStopId TEXT")
+            }
+        }
+
+        /**
+         * v6 → v7: adds the `recent_trip` table (the itinerary form's "Trajets récents"). New table,
+         * nothing to carry over; the columns match [RecentTripEntity] exactly.
+         */
+        val MIGRATION_6_7: Migration = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `recent_trip` (" +
+                        "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "`fromLabel` TEXT NOT NULL, `fromLat` REAL NOT NULL, `fromLon` REAL NOT NULL, `fromStopId` TEXT, " +
+                        "`toLabel` TEXT NOT NULL, `toLat` REAL NOT NULL, `toLon` REAL NOT NULL, `toStopId` TEXT, " +
+                        "`searchedAt` INTEGER NOT NULL)",
+                )
             }
         }
     }
