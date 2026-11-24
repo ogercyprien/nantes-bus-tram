@@ -224,7 +224,7 @@ timetable. Real time = SIRI + GTFS-RT only. Since 2026-11 not even the plan-app 
 - **Results map**: the results list sits in a non-modal sheet (opens at 55 % of the screen, collapses
   to a strip showing the highlighted journey - tap it for the detail) over `ItineraryOptionsMap`:
   journeys are grouped by route (`optionRoutes`: same lines between the same stops = one line on the
-  map), each route in an `OPTION_COLORS` colour shown as a bar on its cards. Routes sharing a path are
+  map), each route in an `OPTION_COLORS` colour (its rides drawn in it, walks grey: the colour of the bar on its cards; the journey detail map keeps line colours). Routes sharing a path are
   drawn **side by side** (`OptionLanes`, after LOOM - Bast/Brosi/Storandt): bundles within one lane at
   the map's scale with the same heading, 6 dp lanes, one global lane order searched exhaustively
   (≤ 7 routes) minimising join/leave crossings then keeping routes that share most next to each
@@ -237,16 +237,20 @@ timetable. Real time = SIRI + GTFS-RT only. Since 2026-11 not even the plan-app 
   survives the real-time recheck like the open journey (`rideKey`). The highlighted route also shows
   its boarding/alighting bubbles (`OptionRoute.bubbles`; only that route's, every route's would pile up).
 - Date picker / "plus tôt·plus tard" capped at `min(today+90 d, installed feed's last day)`.
-- **Results chips row** (scrolls sideways, pinned above every list state): the searched time (opens
-  `DepartureTimePickerDialog` in place: `ChangeTime` -> same keys as the route args, handed back to
-  the itinerary form like a shift; "maintenant" is sent with an empty `departureAt`), "Tri" (menu,
-  display only: `ItinerarySort` Heure de départ / Plus rapide / Moins de correspondances / Moins de
-  marche), "Modes", "Lignes", "Options". Top bar: swap button (`SwapEndpoints`: endpoints rewritten
-  under the route-arg keys, re-planned, the itinerary form swaps too via
-  `Screen.Itinerary.ITINERARY_SWAPPED_RESULT_KEY`, toggled so two swaps cancel out). Under the chips,
-  **"Filtres actifs"**: one removable chip per restriction (`activeFilterChips`, pure).
-- **Mode / line filters** ("Modes" / "Lignes" / "Options" sheets of checkboxes applied by "Voir les
-  résultats", "Réinitialiser" allows everything):
+- **Results header** (`ResultsHeader`, pinned above every list state, two rows): back + a from / to
+  card (a row opens the search in pick mode: `ChangeEndpoint` rewrites that end under the route-arg
+  keys, drops the filters, re-plans, and hands it to the form; swap button inside: `SwapEndpoints`,
+  the form swaps too via `Screen.Itinerary.ITINERARY_SWAPPED_RESULT_KEY`, toggled so two swaps cancel
+  out); then `‹` time chip `›` (±15 min, `timeChipLabel`; the chip opens `TravelTimeSheet` →
+  `ChangeTime`, same keys as the route args, handed back to the form like a shift) and "Filtres · n"
+  (`filtersChipLabel`). The list's first line, "4 itinéraires · du plus tardif au plus tôt"
+  (`resultsCountLabel`, spinner while the real-time check runs), opens the "Tri" menu
+  (`ItinerarySort`, display only; `LATEST_DEPARTURE` only for "Arriver à", where it is the default;
+  a chosen sort is kept across shifts and dropped when the time mode changes).
+- **Filters** (one "Filtres" sheet, `FiltersSheet`: mode toggle chips, line chips whose content is
+  the badge, two option rows; "Voir 4 itinéraires" counts the draft live - `PreviewFilters`, 250 ms
+  debounce, `PlanItineraryUseCase.timetableOnly`: never a real-time request -, "Réinitialiser" allows
+  everything):
   `ItineraryFilters` (excluded `TransportMode`s + line ids) -> `planJourneys` turns them into excluded
   route indices -> RAPTOR **plans around** them (never just hides results). Passed into every search
   of `PlanItineraryUseCase.stream`, the phantom re-runs included. Modes offered = the network's modes
@@ -267,9 +271,12 @@ timetable. Real time = SIRI + GTFS-RT only. Since 2026-11 not even the plan-app 
   transfers and a picked stop's footpaths ≤ 300 m, walk-only ≤ 15 min).
 - **One card per route** (`resultGroups`, pure, `ItineraryResultGroupsTest`): journeys with the same
   `routeKey` (as on the map) are ONE card; its representative = the earliest first ride; the
-  group's other journeys **are** its "puis …" times (underlined, tap = open that journey), completed
+  group's other journeys **are** its "Puis" times (`TimePill`s, tap = open that journey), completed
   by the first ride's `followingDepartures` that aren't a journey of the group (same trip or minute),
-  ≤ 4. The map highlight outlines the card holding the journey, and scrolls to it (`groupOfJourney`).
+  ≤ 4. "Arriver à" (`arriveBy`): the latest-departing journey stands for the group, the others are
+  "Plus tôt" (latest first), no following runs, and the card says "arrivée 6 min avant l'heure
+  demandée" (`arrivalMargin`). Card: times large, duration, legs with chevrons, "De Commerce ·
+  direct · 3 min de marche" (`cardSummaryLine`). The map highlight outlines the card holding the journey, and scrolls to it (`groupOfJourney`).
 - **Following departures**: each ride carries `followingDepartures` (3 next runs of its line from the
   boarding quay that also reach its alighting quay, `:transit` `followingRides`, ≤ 3 h ahead,
   excluded/phantom runs skipped). The real-time check overlays the boarding stop's board on them by
@@ -576,7 +583,7 @@ Tests (`:transit`): `GtfsConverterTest`, `RaptorTest`, `RealtimeTest`,
 `RealNetworkBenchmarkTest` (seed network), `RideShapesTest`, `LineMapRegressionTest`, `LineMapFormatTest`
 (opt-in renderer: `LineMapComparisonTest`). Tests (`:app`): `NetworkIndexTest`, `FavoriteRekeyerTest`,
 `StopMergeTest`, `RealtimeGatewayTest`, `RequestBudgetTest`, `LocalItineraryRepositoryTest`,
-`JourneyPhantomCheckTest`, `JourneyWalkTrimmingTest`, `DepartureGroupingTest`, `PhantomDeparturesTest`, `HomeFormattingTest`, `FavoriteGroupsTest`, `SearchStopsUseCaseTest`, `SearchSectionsTest`, `HighlightRangesTest`, `SplitAddressLabelTest`, `ItineraryFormViewModelTest`, `RecentTripRepositoryTest`, `ShortFrenchDateTest`, `RouteEncodingTest`,
+`JourneyPhantomCheckTest`, `JourneyWalkTrimmingTest`, `DepartureGroupingTest`, `PhantomDeparturesTest`, `HomeFormattingTest`, `FavoriteGroupsTest`, `SearchStopsUseCaseTest`, `SearchSectionsTest`, `HighlightRangesTest`, `SplitAddressLabelTest`, `ItineraryFormViewModelTest`, `ResultsLabelsTest`, `RecentTripRepositoryTest`, `ShortFrenchDateTest`, `RouteEncodingTest`,
 `LiveApiShapeDecodingTest`, `ErrorMessagesTest`, `ItineraryTimeShiftTest`,
 `JourneyShareTextTest`, `TimetableHourBlocksTest`, `StopDetailFavoritesTest`, `GtfsRtDisruptionRepositoryTest`,
 `DisruptionRelevanceTest`, `StreetWalkPlanningTest`, `JourneyMapModelTest` (+ `JourneyBubblesTest`), `OptionLanesTest`, `LineMapLayersTest`,

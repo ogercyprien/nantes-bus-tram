@@ -7,6 +7,7 @@ import com.bustramnantes.app.domain.model.Journey
 import com.bustramnantes.app.domain.model.JourneySection
 import com.bustramnantes.app.domain.model.Line
 import com.bustramnantes.app.presentation.common.navigation.ItineraryTimeMode
+import com.bustramnantes.app.presentation.common.navigation.PickedEndpoint
 import com.bustramnantes.app.presentation.common.utils.DepartureTimeMode
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
@@ -114,6 +115,18 @@ sealed interface ItineraryResultsEvent {
     /** The top bar's swap button: Départ <-> Arrivée, re-planned in place. */
     data object SwapEndpoints : ItineraryResultsEvent
 
+    /**
+     * A header row tapped and a place chosen in the search screen's pick mode: that end is replaced
+     * and the trip re-planned in place; the filters are dropped (a new search).
+     */
+    data class ChangeEndpoint(val picked: PickedEndpoint) : ItineraryResultsEvent
+
+    /**
+     * The filters sheet's draft changed: count the journeys it would give, on the timetable only
+     * (never the real-time check), for "Voir 4 itinéraires". `null` = the sheet closed.
+     */
+    data class PreviewFilters(val draft: ItineraryFilters?) : ItineraryResultsEvent
+
     /** A leg's disruption notice tapped - opens it in a dialog. */
     data class DisruptionClicked(val disruption: Disruption) : ItineraryResultsEvent
 
@@ -155,6 +168,9 @@ sealed interface ItineraryResultsEffect {
 
     /** Départ and Arrivée were swapped in place: the Search form underneath should swap too. */
     data object SearchEndpointsSwapped : ItineraryResultsEffect
+
+    /** One end was replaced in place: the form underneath takes it too. */
+    data class EndpointChanged(val picked: PickedEndpoint) : ItineraryResultsEffect
 }
 
 /**

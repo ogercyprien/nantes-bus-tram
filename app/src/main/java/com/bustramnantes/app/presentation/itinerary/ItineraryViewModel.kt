@@ -24,6 +24,7 @@ import com.bustramnantes.app.domain.usecase.itineraryDirectionId
 import com.bustramnantes.app.domain.util.ITINERARY_TIME_SHIFT_MINUTES
 import com.bustramnantes.app.domain.util.shiftItineraryTime
 import com.bustramnantes.app.presentation.common.navigation.ItineraryTimeMode
+import com.bustramnantes.app.presentation.common.navigation.PickedEndpoint
 import com.bustramnantes.app.presentation.common.navigation.Screen
 import com.bustramnantes.app.presentation.common.utils.toUserMessage
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -48,6 +49,9 @@ import javax.inject.Inject
 private const val KEY_EXCLUDED_MODES = "itineraryExcludedModes"
 private const val KEY_EXCLUDED_LINES = "itineraryExcludedLines"
 private const val KEY_SORT = "itinerarySort"
+
+/** The filter preview waits this long after the last tick. */
+private const val FILTER_PREVIEW_DEBOUNCE_MS = 250L
 
 /**
  * One endpoint of the search, as the `itinerary_results` route args carry it (`<prefix>Label`,
@@ -149,11 +153,24 @@ class ItineraryViewModel @Inject constructor(
 
     private val _timeShiftState = MutableStateFlow(timeShiftStateFor(timePreference))
 
-    /** How the list is ordered - display only; kept like the filters (this screen, process death). */
-    private val sort = MutableStateFlow(
-        savedStateHandle.get<String>(KEY_SORT)?.let { name -> ItinerarySort.entries.firstOrNull { it.name == name } }
-            ?: ItinerarySort.DEPARTURE,
-    )
+    /**
+     * How the list is ordered - display only. Follows the time mode ([defaultSort]: latest departure
+     * first for "Arriver à") until the user picks one, which is kept across shifts (this screen,
+     * process death) and dropped when the time mode changes.
+     */
+    private val sort = MutableStateFlow(effectiveSort())
+
+    /** The live count of the filters sheet's draft ([ItineraryResultsEvent.PreviewFilters]); null = unknown. */
+    private val _filterPreviewCount = MutableStateFlow<Int?>(null)
+    val filterPreviewCount: StateFlow<Int?> = _filterPreviewCount.asStateFlow()
+    private var previewJob: Job? = null
+
+    private fun isArriveBy() = timePreference is ItineraryTimePreference.ArriveBy
+
+    private fun effectiveSort(): ItinerarySort {
+        val chosen = savedStateHandle.get<String>(KEY_SORT)?.let { name -> ItinerarySort.entries.firstOrNull { it.name == name } }
+        return chosen?.takeIf { it in sortsFor(isArriveBy()) } ?: defaultSort(isArriveBy())
+    }
 
     /** The "Arriver plus tôt / plus tard" bar - independent of [uiState] so it survives reloads. */
     val timeShiftState: StateFlow<ItineraryTimeShiftUiState> = _timeShiftState.asStateFlow()
@@ -243,6 +260,8 @@ class ItineraryViewModel @Inject constructor(
             }
             is ItineraryResultsEvent.ChangeTime -> changeTime(event.preference)
             ItineraryResultsEvent.SwapEndpoints -> swapEndpoints()
+            is ItineraryResultsEvent.ChangeEndpoint -> changeEndpoint(event.picked)
+            is ItineraryResultsEvent.PreviewFilters -> previewFilters(event.draft)
             is ItineraryResultsEvent.DisruptionClicked -> openDisruption.value = event.disruption
             ItineraryResultsEvent.DismissDisruption -> openDisruption.value = null
         }
@@ -271,7 +290,13 @@ class ItineraryViewModel @Inject constructor(
             is ItineraryTimePreference.ArriveBy -> ItineraryTimeMode.ARRIVE_BY
             is ItineraryTimePreference.DepartAt -> ItineraryTimeMode.DEPART_AT
         }
+        val modeChanged = isArriveBy() != (preference is ItineraryTimePreference.ArriveBy)
         timePreference = preference
+        if (modeChanged) {
+            // A sort chosen for one kind of search means nothing for the other: back to its default.
+            savedStateHandle.remove<String>(KEY_SORT)
+            sort.value = effectiveSort()
+        }
         // Same keys (and encodings) as the route args, so the init-time parse above reads them back.
         savedStateHandle["timeMode"] = mode.name
         savedStateHandle["departureAt"] = at?.toString()
@@ -294,6 +319,54 @@ class ItineraryViewModel @Inject constructor(
         _endpoints.value = ItineraryEndpointsUiState(from.label, to.label)
         _effects.trySend(ItineraryResultsEffect.SearchEndpointsSwapped)
         search()
+    }
+
+    /**
+     * One end replaced (picked in the search screen from the header): written under the route-arg
+     * keys, the filters dropped (a new search), the form told, re-planned.
+     */
+    private fun changeEndpoint(picked: PickedEndpoint) {
+        val endpoint = Endpoint(picked.label, picked.lat, picked.lon, picked.stopId)
+        when (picked.target) {
+            "DEPART" -> { from = endpoint; from.write(savedStateHandle, "from") }
+            "ARRIVE" -> { to = endpoint; to.write(savedStateHandle, "to") }
+            else -> return
+        }
+        _endpoints.value = ItineraryEndpointsUiState(from.label, to.label)
+        filters.value = ItineraryFilters()
+        savedStateHandle.remove<ArrayList<String>>(KEY_EXCLUDED_MODES)
+        savedStateHandle.remove<ArrayList<String>>(KEY_EXCLUDED_LINES)
+        resultLineIds.value = emptySet()
+        _effects.trySend(ItineraryResultsEffect.EndpointChanged(picked))
+        search()
+    }
+
+    /**
+     * Counts the cards [draft] would give (250 ms after the last change), planning on the timetable
+     * only ([PlanItineraryUseCase.timetableOnly]: no real-time request, the shared SIRI slot is never
+     * spent on a preview). `null` clears it.
+     */
+    private fun previewFilters(draft: ItineraryFilters?) {
+        previewJob?.cancel()
+        _filterPreviewCount.value = null
+        if (draft == null) return
+        previewJob = viewModelScope.launch {
+            kotlinx.coroutines.delay(FILTER_PREVIEW_DEBOUNCE_MS)
+            val result = planItineraryUseCase.timetableOnly(
+                fromLabel = from.label,
+                fromLat = from.lat,
+                fromLon = from.lon,
+                toLabel = to.label,
+                toLat = to.lat,
+                toLon = to.lon,
+                timePreference = timePreference,
+                fromStopId = from.stopId,
+                toStopId = to.stopId,
+                filters = draft,
+            )
+            val journeys = (result as? DataResult.Success)?.data?.journeys?.take(MAX_JOURNEYS) ?: return@launch
+            _filterPreviewCount.value = resultGroups(journeys, sort.value, arriveBy = isArriveBy()).size
+        }
     }
 
     /** New filters (from a sheet's "Voir les résultats", or a reset): kept, then the same search re-planned. */

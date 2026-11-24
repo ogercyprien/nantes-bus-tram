@@ -8,6 +8,7 @@ import com.bustramnantes.app.domain.model.JourneySection
 import com.bustramnantes.app.domain.repository.ItineraryRepository
 import javax.inject.Inject
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.last
 import kotlinx.datetime.Clock
@@ -72,6 +73,26 @@ class PlanItineraryUseCase @Inject constructor(
         now: Instant = Clock.System.now(),
     ): DataResult<ItineraryPlan> =
         stream(fromLabel, fromLat, fromLon, toLabel, toLat, toLon, timePreference, fromStopId, toStopId, filters, now).last()
+
+    /**
+     * The timetable journeys only - the first emission of [stream], the flow cancelled right after,
+     * before the phantom check: no real-time request is ever made (the results' filter preview counts
+     * journeys with it, and must not spend the shared SIRI slot).
+     */
+    suspend fun timetableOnly(
+        fromLabel: String,
+        fromLat: Double,
+        fromLon: Double,
+        toLabel: String,
+        toLat: Double,
+        toLon: Double,
+        timePreference: ItineraryTimePreference,
+        fromStopId: String?,
+        toStopId: String?,
+        filters: ItineraryFilters,
+        now: Instant = Clock.System.now(),
+    ): DataResult<ItineraryPlan> =
+        stream(fromLabel, fromLat, fromLon, toLabel, toLat, toLon, timePreference, fromStopId, toStopId, filters, now).first()
 
     /** Timetable journeys first, then the real-time-checked plan (see the class doc). */
     fun stream(

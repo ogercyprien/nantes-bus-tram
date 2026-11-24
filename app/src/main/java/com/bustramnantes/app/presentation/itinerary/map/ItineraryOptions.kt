@@ -26,14 +26,19 @@ data class OptionRoute(
 
 /**
  * The results list's journeys grouped by route ([routeKey]) in list order, each route with its colour
- * and geometry ([journeyMapModel]). Journeys without drawable geometry are left out.
+ * (its rides drawn in it, walks in [WALK_COLOR]) and geometry ([journeyMapModel]). Journeys without drawable geometry are left out.
  */
 fun optionRoutes(journeys: List<Journey>): List<OptionRoute> {
     val groups = LinkedHashMap<List<String>, MutableList<Int>>()
     journeys.forEachIndexed { i, j -> groups.getOrPut(routeKey(j)) { ArrayList() } += i }
     return groups.values.mapNotNull { indices -> journeyMapModel(journeys[indices.first()])?.let { indices to it } }
         .mapIndexed { k, (indices, model) ->
-            OptionRoute(indices, OPTION_COLORS[k % OPTION_COLORS.size], model.legs, model.origin, model.destination, model.bubbles)
+            val color = OPTION_COLORS[k % OPTION_COLORS.size]
+            // Rides in the route's colour (its card bar's), walks keep theirs: the line identity is on
+            // the cards' badges and the highlighted route's bubbles. The journey detail map keeps
+            // the line colours.
+            val legs = model.legs.map { leg -> if (leg.isWalk) leg else leg.copy(color = color) }
+            OptionRoute(indices, color, legs, model.origin, model.destination, model.bubbles)
         }
 }
 

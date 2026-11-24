@@ -65,6 +65,11 @@ import com.bustramnantes.app.domain.model.Journey
 import com.bustramnantes.app.domain.model.JourneySection
 import com.bustramnantes.app.presentation.common.components.DisruptionDialog
 import com.bustramnantes.app.presentation.common.navigation.ItineraryTimeMode
+import com.bustramnantes.app.presentation.common.navigation.PickedEndpoint
+import com.bustramnantes.app.presentation.common.navigation.SearchPrefillTarget
+import com.bustramnantes.app.domain.model.ItineraryTimePreference
+import androidx.compose.runtime.saveable.rememberSaveable
+import kotlinx.datetime.toLocalDateTime
 import com.bustramnantes.app.presentation.common.components.EmptyState
 import com.bustramnantes.app.presentation.common.components.OfflineAwareContent
 import com.bustramnantes.app.presentation.common.components.SHEET_HANDLE_HEIGHT
@@ -97,6 +102,8 @@ fun ItineraryResultsScreen(
     modifier: Modifier = Modifier,
     onSearchTimeShifted: (timeMode: ItineraryTimeMode, departureAt: String) -> Unit = { _, _ -> },
     onEndpointsSwapped: () -> Unit = {},
+    onPickEndpoint: (SearchPrefillTarget) -> Unit = {},
+    onEndpointChanged: (PickedEndpoint) -> Unit = {},
     viewModel: ItineraryViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -104,12 +111,17 @@ fun ItineraryResultsScreen(
     val disruptionsState by viewModel.disruptionsState.collectAsStateWithLifecycle()
     val filterState by viewModel.filterState.collectAsStateWithLifecycle()
     val endpoints by viewModel.endpoints.collectAsStateWithLifecycle()
+    val previewCount by viewModel.filterPreviewCount.collectAsStateWithLifecycle()
+    var showFilters by rememberSaveable { mutableStateOf(false) }
+    var showTime by rememberSaveable { mutableStateOf(false) }
+    val arriveBy = timeShiftState.preference is ItineraryTimePreference.ArriveBy
 
     LaunchedEffect(viewModel) {
         viewModel.effects.collect { effect ->
             when (effect) {
                 is ItineraryResultsEffect.SearchTimeShifted -> onSearchTimeShifted(effect.timeMode, effect.departureAt)
                 ItineraryResultsEffect.SearchEndpointsSwapped -> onEndpointsSwapped()
+                is ItineraryResultsEffect.EndpointChanged -> onEndpointChanged(effect.picked)
             }
         }
     }
@@ -129,50 +141,34 @@ fun ItineraryResultsScreen(
 
     Scaffold(
         modifier = modifier,
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            // The time-shift bar rides in the top-bar slot, i.e. pinned above every list-level state
-            // (loading/empty/error/results): it doesn't flicker away while a shifted search loads
-            // and stays reachable when a shift found nothing. Hidden in the journey detail view.
-            Column {
+            // Pinned above every list-level state (loading/empty/error/results): the arrows and the
+            // chips don't flicker away while a shifted search loads and stay reachable when it found
+            // nothing. The journey detail has its own small bar.
+            if (isDetailShowing) {
                 ItineraryResultsTopBar(
                     fromLabel = endpoints.fromLabel,
                     toLabel = endpoints.toLabel,
-                    isDetail = isDetailShowing,
-                    onSwap = { viewModel.onEvent(ItineraryResultsEvent.SwapEndpoints) },
-                    onBackClick = {
-                        if (isDetailShowing) {
-                            viewModel.onEvent(ItineraryResultsEvent.CloseJourneyDetail)
-                        } else {
-                            onBackClick()
-                        }
-                    },
+                    isDetail = true,
+                    onBackClick = { viewModel.onEvent(ItineraryResultsEvent.CloseJourneyDetail) },
                 )
-                if (!isDetailShowing) {
-                    ItineraryTimeShiftBar(
-                        state = timeShiftState,
-                        onShiftEarlier = { viewModel.onEvent(ItineraryResultsEvent.ShiftEarlier) },
-                        onShiftLater = { viewModel.onEvent(ItineraryResultsEvent.ShiftLater) },
-                        chips = {
-                            ItineraryFilterChips(
-                                state = filterState,
-                                time = timeShiftState,
-                                onApply = { viewModel.onEvent(ItineraryResultsEvent.ApplyFilters(it)) },
-                                onSort = { viewModel.onEvent(ItineraryResultsEvent.SetSort(it)) },
-                                onTimeChange = { viewModel.onEvent(ItineraryResultsEvent.ChangeTime(it)) },
-                            )
-                        },
-                    )
-                    // Pinned like the chips, so a filter set here is never forgotten (empty state included).
-                    ActiveFiltersRow(
-                        state = filterState,
-                        onApply = { viewModel.onEvent(ItineraryResultsEvent.ApplyFilters(it)) },
-                        modifier = Modifier.padding(bottom = 4.dp),
-                    )
-                }
-                // Timetable results are on screen; the real-time check updates them when it lands.
-                if ((uiState as? ItineraryResultsUiState.Success)?.realtimeChecking == true) {
-                    RealtimeCheckBanner()
-                }
+            } else {
+                ResultsHeader(
+                    endpoints = endpoints,
+                    timeLabel = timeChipLabel(timeShiftState.preference, today = remember { todayInParis() }),
+                    canShiftEarlier = timeShiftState.canShiftEarlier,
+                    canShiftLater = timeShiftState.canShiftLater,
+                    filtersLabel = filtersChipLabel(filterState.filters, filterState.modes),
+                    filtersActive = filterState.filters.isActive,
+                    onBack = onBackClick,
+                    onSwap = { viewModel.onEvent(ItineraryResultsEvent.SwapEndpoints) },
+                    onPick = onPickEndpoint,
+                    onShiftEarlier = { viewModel.onEvent(ItineraryResultsEvent.ShiftEarlier) },
+                    onShiftLater = { viewModel.onEvent(ItineraryResultsEvent.ShiftLater) },
+                    onTimeClick = { showTime = true },
+                    onFiltersClick = { showFilters = true },
+                )
             }
         },
     ) { paddingValues ->
@@ -226,6 +222,8 @@ fun ItineraryResultsScreen(
                         ResultsWithMap(
                             state = state,
                             sort = filterState.sort,
+                            requested = timeShiftState.preference,
+                            onSort = { viewModel.onEvent(ItineraryResultsEvent.SetSort(it)) },
                             legDisruptions = disruptionsState.byLeg,
                             onJourneyClick = { index -> viewModel.onEvent(ItineraryResultsEvent.SelectJourney(index)) },
                             onHighlight = { index -> viewModel.onEvent(ItineraryResultsEvent.HighlightJourney(index)) },
@@ -234,6 +232,24 @@ fun ItineraryResultsScreen(
                 }
             }
         }
+    }
+
+    if (showFilters) {
+        FiltersSheet(
+            state = filterState,
+            previewCount = previewCount,
+            onPreview = { viewModel.onEvent(ItineraryResultsEvent.PreviewFilters(it)) },
+            onApply = { showFilters = false; viewModel.onEvent(ItineraryResultsEvent.ApplyFilters(it)) },
+            onDismiss = { showFilters = false },
+        )
+    }
+    if (showTime) {
+        TravelTimeSheet(
+            preference = timeShiftState.preference,
+            feedEnd = timeShiftState.feedEnd,
+            onApply = { showTime = false; viewModel.onEvent(ItineraryResultsEvent.ChangeTime(it)) },
+            onDismiss = { showTime = false },
+        )
     }
 
     disruptionsState.openDisruption?.let { d ->
@@ -288,28 +304,6 @@ private fun JourneyDetailWithMap(
 /** Share of the screen the detail sheet covers when it opens (the map shows above it). */
 private const val DETAIL_SHEET_PEEK_FRACTION = 0.5f
 
-/** "Vérification des données temps réel…" with a small spinner, above the results while the check runs. */
-@Composable
-private fun RealtimeCheckBanner(modifier: Modifier = Modifier) {
-    Surface(color = MaterialTheme.colorScheme.secondaryContainer, modifier = modifier.fillMaxWidth()) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-        ) {
-            CircularProgressIndicator(
-                modifier = Modifier.size(16.dp),
-                strokeWidth = 2.dp,
-                color = MaterialTheme.colorScheme.onSecondaryContainer,
-            )
-            Text(
-                text = "Vérification des données temps réel…",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSecondaryContainer,
-                modifier = Modifier.padding(start = 10.dp),
-            )
-        }
-    }
-}
 
 /**
  * The results on a map: every route of the list in its own colour, side by side where they share a
@@ -324,6 +318,8 @@ private fun RealtimeCheckBanner(modifier: Modifier = Modifier) {
 private fun ResultsWithMap(
     state: ItineraryResultsUiState.Success,
     sort: ItinerarySort,
+    requested: ItineraryTimePreference,
+    onSort: (ItinerarySort) -> Unit,
     legDisruptions: Map<JourneySection.Transit, List<Disruption>>,
     onJourneyClick: (Int) -> Unit,
     onHighlight: (Int?) -> Unit,
@@ -331,38 +327,48 @@ private fun ResultsWithMap(
     val routes = remember(state.journeys) { optionRoutes(state.journeys) }
     val routeOf = remember(routes) { routeOfJourney(routes) }
     val colors = remember(routes) { routeOf.mapValues { (_, r) -> Color(android.graphics.Color.parseColor(routes[r].color)) } }
-    val groups = remember(state.journeys, sort) { resultGroups(state.journeys, sort) }
+    val arriveBy = requested as? ItineraryTimePreference.ArriveBy
+    val groups = remember(state.journeys, sort, arriveBy) { resultGroups(state.journeys, sort, arriveBy = arriveBy != null) }
     val groupOf = remember(groups) { groupOfJourney(groups) }
+    // The count line first (it scrolls away with the list), then the notices, then the cards.
+    val countLine = resultsCountLabel(groups.size, sort)
     val notices = listOfNotNull(state.scheduleNotice, state.phantomNotice)
+    val list = ResultsListModel(countLine, state.realtimeChecking, notices, arriveBy, sort, sortsFor(arriveBy != null), onSort)
     val highlighted = state.highlightedJourneyIndex?.takeIf { it in state.journeys.indices }
     val listState = rememberLazyListState()
     LaunchedEffect(highlighted, groups) {
         val card = highlighted?.let(groupOf::get)
-        if (card != null) listState.animateScrollToItem(notices.size + card)
+        if (card != null) listState.animateScrollToItem(1 + notices.size + card)
     }
     if (routes.isEmpty()) {
-        JourneyResultsList(state.journeys, groups, notices, legDisruptions, colors, highlighted, listState, onJourneyClick, Modifier.fillMaxSize())
+        JourneyResultsList(state.journeys, groups, list, legDisruptions, colors, highlighted, listState, onJourneyClick, Modifier.fillMaxSize())
         return
     }
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val sheetHeight = maxHeight * RESULTS_SHEET_FRACTION
+        val scaffoldState = rememberBottomSheetScaffoldState(
+            bottomSheetState = rememberStandardBottomSheetState(initialValue = SheetValue.Expanded),
+        )
+        // The strip (highlighted journey or count + hint) only when the sheet is down to its peek:
+        // pinned above the open list it cut the cards.
+        val collapsed = scaffoldState.bottomSheetState.targetValue == SheetValue.PartiallyExpanded
         BottomSheetScaffold(
-            scaffoldState = rememberBottomSheetScaffoldState(
-                bottomSheetState = rememberStandardBottomSheetState(initialValue = SheetValue.Expanded),
-            ),
+            scaffoldState = scaffoldState,
             sheetPeekHeight = RESULTS_SHEET_STRIP_HEIGHT,
             sheetDragHandle = { SheetHandle() },
             sheetContent = {
                 // A fixed height: "expanded" = this much of the screen, the map stays visible above.
                 Column(modifier = Modifier.fillMaxWidth().height(sheetHeight - SHEET_HANDLE_HEIGHT)) {
-                    ResultsSheetHeader(
-                        journey = highlighted?.let(state.journeys::get),
-                        accentColor = highlighted?.let(colors::get),
-                        journeyCount = groups.size,
-                        onClick = { highlighted?.let(onJourneyClick) },
-                    )
+                    if (collapsed) {
+                        ResultsSheetHeader(
+                            journey = highlighted?.let(state.journeys::get),
+                            accentColor = highlighted?.let(colors::get),
+                            journeyCount = groups.size,
+                            onClick = { highlighted?.let(onJourneyClick) },
+                        )
+                    }
                     JourneyResultsList(
-                        state.journeys, groups, notices, legDisruptions, colors, highlighted, listState, onJourneyClick,
+                        state.journeys, groups, list, legDisruptions, colors, highlighted, listState, onJourneyClick,
                         Modifier.fillMaxWidth().weight(1f),
                     )
                 }
@@ -416,7 +422,7 @@ private fun ResultsSheetHeader(
                     style = MaterialTheme.typography.titleMedium,
                 )
                 Text(
-                    text = "Touchez un tracé sur la carte pour le repérer dans la liste",
+                    text = "Touchez un tracé pour le retrouver dans la liste",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -454,7 +460,7 @@ private fun ResultsSheetHeader(
 private fun JourneyResultsList(
     journeys: List<Journey>,
     groups: List<ResultGroup>,
-    notices: List<String>,
+    list: ResultsListModel,
     legDisruptions: Map<JourneySection.Transit, List<Disruption>>,
     colors: Map<Int, Color>,
     highlighted: Int?,
@@ -468,9 +474,18 @@ private fun JourneyResultsList(
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        item(key = "count") {
+            ResultsCountLine(
+                text = if (list.realtimeChecking) "${list.countLine.substringBefore(" ·")} · vérification du temps réel…" else list.countLine,
+                checking = list.realtimeChecking,
+                sort = list.sort,
+                sorts = list.sorts,
+                onSort = list.onSort,
+            )
+        }
         // Scrolls with the list rather than pinning: it explains the (single, walking) result below
         // it, so it belongs right above that card.
-        notices.forEach { notice ->
+        list.notices.forEach { notice ->
             item {
                 Surface(
                     shape = MaterialTheme.shapes.medium,
@@ -496,45 +511,13 @@ private fun JourneyResultsList(
                 highlighted = highlighted != null && highlighted in group.journeyIndices,
                 departures = group.departures,
                 onDepartureClick = onJourneyClick,
+                arrivalNote = list.arriveBy?.let { arrivalMarginText(arrivalMargin(journeys[shown], it)) },
+                arriveBy = list.arriveBy != null,
             )
         }
     }
 }
 
-/**
- * The [chips] row (the searched time - tap to change it -, sort, filters) above "Arriver plus tôt" /
- * "Arriver plus tard" (±15 min, same time mode - see [com.bustramnantes.app.domain.util.shiftItineraryTime]).
- * "Plus tôt" is disabled in "maintenant" mode; both are disabled at the date picker's bounds.
- */
-@Composable
-private fun ItineraryTimeShiftBar(
-    state: ItineraryTimeShiftUiState,
-    onShiftEarlier: () -> Unit,
-    onShiftLater: () -> Unit,
-    modifier: Modifier = Modifier,
-    chips: @Composable () -> Unit = {},
-) {
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(start = 16.dp, end = 16.dp, top = 0.dp, bottom = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        chips()
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(
-                onClick = onShiftEarlier,
-                enabled = state.canShiftEarlier,
-                modifier = Modifier.weight(1f),
-            ) { Text("Arriver plus tôt", maxLines = 1) }
-            OutlinedButton(
-                onClick = onShiftLater,
-                enabled = state.canShiftLater,
-                modifier = Modifier.weight(1f),
-            ) { Text("Arriver plus tard", maxLines = 1) }
-        }
-    }
-}
 
 @Composable
 private fun LoadingContent(modifier: Modifier = Modifier) {
@@ -582,3 +565,17 @@ private fun ItineraryResultsTopBar(
         },
     )
 }
+
+/** What the results list shows above its cards. [arriveBy] = the requested deadline, for the margins. */
+private data class ResultsListModel(
+    val countLine: String,
+    val realtimeChecking: Boolean,
+    val notices: List<String>,
+    val arriveBy: ItineraryTimePreference.ArriveBy?,
+    val sort: ItinerarySort,
+    val sorts: List<ItinerarySort>,
+    val onSort: (ItinerarySort) -> Unit,
+)
+
+private fun todayInParis(): kotlinx.datetime.LocalDate =
+    kotlinx.datetime.Clock.System.now().toLocalDateTime(kotlinx.datetime.TimeZone.of("Europe/Paris")).date

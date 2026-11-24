@@ -14,7 +14,9 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.dialog
 import com.bustramnantes.app.presentation.disruptions.DisruptionsScreen
 import com.bustramnantes.app.presentation.home.HomeScreen
+import com.bustramnantes.app.presentation.itinerary.ItineraryResultsEvent
 import com.bustramnantes.app.presentation.itinerary.ItineraryResultsScreen
+import com.bustramnantes.app.presentation.itinerary.ItineraryViewModel
 import com.bustramnantes.app.presentation.map.MapScreen
 import com.bustramnantes.app.presentation.itineraryform.ItineraryFormScreen
 import com.bustramnantes.app.presentation.itineraryform.ItineraryFormViewModel
@@ -163,8 +165,24 @@ fun AppNavGraph(
         composable(
             Screen.ItineraryResults.ROUTE_PATTERN,
             arguments = Screen.ItineraryResults.arguments,
-        ) {
+        ) { entry ->
+            // Hoisted so a place picked from the header (search in pick mode, which leaves it on this
+            // entry's SavedStateHandle) re-plans in place.
+            val resultsViewModel: ItineraryViewModel = hiltViewModel()
+            val picked by entry.savedStateHandle.getStateFlow<PickedEndpoint?>(Screen.Itinerary.PICKED_ENDPOINT_KEY, null)
+                .collectAsStateWithLifecycle()
+            LaunchedEffect(picked) {
+                val endpoint = picked ?: return@LaunchedEffect
+                resultsViewModel.onEvent(ItineraryResultsEvent.ChangeEndpoint(endpoint))
+                entry.savedStateHandle.remove<PickedEndpoint>(Screen.Itinerary.PICKED_ENDPOINT_KEY)
+            }
             ItineraryResultsScreen(
+                viewModel = resultsViewModel,
+                onPickEndpoint = { target -> navController.openSearch(pick = target) },
+                // The form underneath takes the new end too, as with a swap.
+                onEndpointChanged = { endpoint ->
+                    navController.previousBackStackEntry?.savedStateHandle?.set(Screen.Itinerary.PICKED_ENDPOINT_KEY, endpoint)
+                },
                 onBackClick = { navController.popBackStack() },
                 onStopClick = { stopId ->
                     navController.navigate(Screen.StopDetail.createRoute(stopId))

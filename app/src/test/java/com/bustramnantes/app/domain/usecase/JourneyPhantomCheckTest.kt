@@ -179,6 +179,26 @@ class JourneyPhantomCheckTest {
     )
 
     @Test
+    fun `the timetable-only plan never asks for a board, even for a leg within the hour`() = runTest {
+        val phantomJourney = journey("18:00:00", "18:40:00", walk(300), leg("18:10:00", "18:40:00"))
+        val repo = FakeItineraryRepository(listOf(listOf(phantomJourney)))
+        var asked = 0
+        val boards = object : RealtimeBoardRepository {
+            override val updates: Flow<Unit> = emptyFlow()
+            override suspend fun boards(stopIds: Collection<String>, priority: RealtimePriority): Map<String, StopBoard> {
+                asked++
+                return emptyMap()
+            }
+            override suspend fun awaitRealtime(stopIds: Collection<String>, priority: RealtimePriority, timeoutMs: Long) = boards(stopIds, priority)
+        }
+        val useCase = PlanItineraryUseCase(repo, CheckJourneyPhantomsUseCase(boards))
+        val plan = (useCase.timetableOnly("A", 0.0, 0.0, "B", 0.0, 0.0, ItineraryTimePreference.Now, null, null, ItineraryFilters(), now = now) as DataResult.Success).data
+        assertEquals(listOf(phantomJourney), plan.journeys)
+        assertEquals(0, asked)
+        assertEquals(1, repo.requested.size)
+    }
+
+    @Test
     fun `a journey riding a phantom is replaced by a re-search excluding that bus`() = runTest {
         val phantomJourney = journey("18:00:00", "18:40:00", walk(300), leg("18:10:00", "18:40:00"))
         val clean = journey("18:00:00", "18:35:00", walk(300), leg("18:05:00", "18:35:00", source = TimeSourceType.REALTIME))

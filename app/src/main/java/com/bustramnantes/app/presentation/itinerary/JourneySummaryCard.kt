@@ -25,7 +25,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import com.bustramnantes.app.domain.model.Disruption
 import com.bustramnantes.app.presentation.common.components.DisruptionAmber
 import com.bustramnantes.app.presentation.common.components.LineBadgeWithAlert
-import androidx.compose.material3.Card
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.ui.unit.sp
+import com.bustramnantes.app.presentation.common.components.AppCard
+import com.bustramnantes.app.presentation.common.components.TimePill
+import com.bustramnantes.app.presentation.common.theme.extendedColors
+import com.bustramnantes.app.presentation.common.theme.tabular
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -51,16 +57,16 @@ import com.bustramnantes.app.presentation.common.components.LineBadge
 import com.bustramnantes.app.presentation.common.components.LineBadgeSize
 
 /**
- * One row in the itinerary results list: the mode sequence (`🚶4 → C2 → 🚶2`) beside the total
- * duration, the departure/arrival times, the first ride's departures - its own run at its boarding
- * stop and the following ones, "10:35 de Commerce, puis 10:42, 10:51" ([RideDeparturesText]) - then
- * the transfer count and, when the journey involves any walking, the total walking time (see
- * [formatTotalWalkingTime]). Tapping opens the step-by-step detail view via [onClick]. [accentColor]
- * = the journey's route colour on the results map (a bar on the left); [highlighted] = that route is
- * the one standing out on the map (outlined).
- *
- * In the results list a card stands for a whole route ([ResultGroup]): [departures] then carries the
- * group's other journeys as its "puis …" times, and [onDepartureClick] opens the one tapped.
+ * One card of the results list (a whole route, [ResultGroup]), on an [AppCard] with the route's
+ * colour as a 6 dp bar on the left ([accentColor], the same colour as its line on the results map)
+ * and a 2 dp border in it when that route is highlighted:
+ * 1. "17:41 → 17:51" in large, the duration on the right;
+ * 2. the legs: badges, walk icons with their minutes, chevrons between them ([ModeSequenceRow]);
+ * 3. "De Commerce · direct · 3 min de marche" ([cardSummaryLine]), plus the arrive-by margin
+ *    ([arrivalNote]);
+ * 4. the most relevant disruption, one line;
+ * 5. the route's other runs as [TimePill]s after "Puis" ("Plus tôt" in arrive-by): a pill that is
+ *    a journey of the list opens it ([onDepartureClick]), the others are plain.
  */
 @Composable
 fun JourneySummaryCard(
@@ -72,58 +78,69 @@ fun JourneySummaryCard(
     highlighted: Boolean = false,
     departures: RideDepartures? = firstRideDepartures(journey.sections),
     onDepartureClick: ((journeyIndex: Int) -> Unit)? = null,
+    arrivalNote: String? = null,
+    arriveBy: Boolean = false,
 ) {
     val disrupted = journey.sections.filterIsInstance<JourneySection.Transit>().filter { legDisruptions[it].orEmpty().isNotEmpty() }
-    Card(
-        modifier = modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick),
-        border = if (highlighted && accentColor != null) BorderStroke(2.dp, accentColor) else null,
+    AppCard(
+        onClick = onClick,
+        modifier = modifier.fillMaxWidth(),
+        border = if (highlighted && accentColor != null) {
+            BorderStroke(2.dp, accentColor)
+        } else {
+            BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+        },
     ) {
         Row(modifier = Modifier.height(IntrinsicSize.Min)) {
-            // The route's colour on the results map.
             if (accentColor != null) {
-                Box(
-                    modifier = Modifier
-                        .width(6.dp)
-                        .fillMaxHeight()
-                        .background(accentColor),
-                )
+                Box(modifier = Modifier.width(6.dp).fillMaxHeight().background(accentColor))
             }
-            Column(modifier = Modifier.padding(16.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    ModeSequenceRow(
-                        sections = journey.sections,
-                        disruptedLegs = disrupted.toSet(),
+            Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        text = formatClockTime(journey.departureTime),
+                        style = MaterialTheme.typography.titleLarge.tabular(),
+                        fontSize = 20.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Icon(
+                        Icons.AutoMirrored.Filled.ArrowForward,
+                        contentDescription = "à",
+                        tint = MaterialTheme.colorScheme.outline,
+                        modifier = Modifier.padding(horizontal = 6.dp).size(18.dp),
+                    )
+                    Text(
+                        text = formatClockTime(journey.arrivalTime),
+                        style = MaterialTheme.typography.titleLarge.tabular(),
+                        fontSize = 20.sp,
+                        fontWeight = FontWeight.Bold,
                         modifier = Modifier.weight(1f),
                     )
                     Text(
                         text = formatJourneyDuration(journey.totalDurationSeconds),
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(start = 12.dp),
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                Text(
-                    text = "${formatClockTime(journey.departureTime)} → ${formatClockTime(journey.arrivalTime)}",
-                    style = MaterialTheme.typography.titleSmall,
-                    modifier = Modifier.padding(top = 4.dp),
+                ModeSequenceRow(
+                    sections = journey.sections,
+                    disruptedLegs = disrupted.toSet(),
+                    modifier = Modifier.padding(top = 8.dp),
                 )
-                departures?.let {
-                    RideDeparturesText(departures = it, onTimeClick = onDepartureClick, modifier = Modifier.padding(top = 4.dp))
-                }
                 Text(
-                    text = listOfNotNull(formatTransferCount(journey.transferCount), formatTotalWalkingTime(journey.sections))
-                        .joinToString(" · "),
-                    style = MaterialTheme.typography.bodySmall,
+                    text = cardSummaryLine(
+                        boardingStop = departures?.stopName,
+                        transferCount = journey.transferCount,
+                        walkingMinutes = totalWalkingMinutes(journey.sections),
+                        margin = arrivalNote,
+                    ),
+                    fontSize = 13.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 4.dp),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 6.dp),
                 )
-                // Disruption notices on the lines/stops this journey uses while it runs (details in the
-                // journey view).
                 disrupted.firstOrNull()?.let { leg ->
                     val count = disrupted.flatMap { legDisruptions[it].orEmpty() }.distinct().size
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 6.dp)) {
@@ -134,11 +151,40 @@ fun JourneySummaryCard(
                             } else {
                                 "$count perturbations sur ce trajet"
                             },
-                            style = MaterialTheme.typography.bodySmall,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.extendedColors.warningText,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.padding(start = 6.dp),
                         )
+                    }
+                }
+                departures?.takeIf { it.following.isNotEmpty() }?.let { runs ->
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .padding(top = 4.dp)
+                            .horizontalScroll(rememberScrollState())
+                            .semantics(mergeDescendants = onDepartureClick == null) {
+                                contentDescription = describeRideDepartures(runs, withOwn = false)
+                            },
+                    ) {
+                        Text(
+                            text = if (arriveBy) "Plus tôt" else "Puis",
+                            fontSize = 13.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(end = 4.dp),
+                        )
+                        runs.following.forEach { label ->
+                            val index = label.journeyIndex
+                            TimePill(
+                                time = label.time,
+                                isRealtime = label.isRealtime,
+                                isSuspectedPhantom = label.isSuspectedPhantom,
+                                onClick = if (index != null && onDepartureClick != null) ({ onDepartureClick(index) }) else null,
+                            )
+                        }
                     }
                 }
             }
@@ -204,7 +250,7 @@ fun RideDeparturesText(
     )
 }
 
-/** `🚶4 → C2 → 🚶2` style mode sequence (walks with their minutes), scrollable so a long chain never clips. */
+/** The legs in a row - walk icon and minutes, line badges - chevrons between them;  (walks with their minutes), scrollable so a long chain never clips. */
 @Composable
 fun ModeSequenceRow(
     sections: List<JourneySection>,
@@ -255,11 +301,11 @@ fun ModeSequenceRow(
                 )
             }
             if (index != sections.lastIndex) {
-                Text(
-                    text = "→",
-                    modifier = Modifier.padding(horizontal = 6.dp),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                Icon(
+                    Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.outline,
+                    modifier = Modifier.padding(horizontal = 2.dp).size(18.dp),
                 )
             }
         }

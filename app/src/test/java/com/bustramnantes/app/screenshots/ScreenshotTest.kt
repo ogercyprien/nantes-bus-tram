@@ -38,6 +38,12 @@ import com.bustramnantes.app.presentation.common.components.TimePill
 import com.bustramnantes.app.presentation.common.components.ToggleChip
 import com.bustramnantes.app.presentation.common.theme.BusEtTramTheme
 import com.bustramnantes.app.presentation.home.EditModeList
+import com.bustramnantes.app.presentation.itinerary.ItineraryEndpointsUiState
+import com.bustramnantes.app.presentation.itinerary.ItinerarySort
+import com.bustramnantes.app.presentation.itinerary.JourneySummaryCard
+import com.bustramnantes.app.presentation.itinerary.ResultsCountLine
+import com.bustramnantes.app.presentation.itinerary.ResultsHeader
+import com.bustramnantes.app.presentation.itinerary.sortsFor
 import com.bustramnantes.app.presentation.itineraryform.FavoriteDestination
 import com.bustramnantes.app.presentation.itineraryform.ItineraryEndpoint
 import com.bustramnantes.app.presentation.itineraryform.ItineraryFormContent
@@ -198,6 +204,25 @@ class ScreenshotTest {
             onPick = {}, onSwap = {}, onTravelTimeChange = { _, _ -> }, onSearch = {},
             onRecentTrip = {}, onDeleteRecentTrip = {}, onFavoriteDestination = {},
         )
+    }
+
+    @Test
+    fun resultats() = screenshot("resultats") {
+        ResultsHeader(
+            endpoints = ItineraryEndpointsUiState("Ma position", "Gare Nord"),
+            timeLabel = "Arriver à 17:57",
+            canShiftEarlier = true, canShiftLater = true,
+            filtersLabel = "Filtres · 2 exclus", filtersActive = true,
+            onBack = {}, onSwap = {}, onPick = {}, onShiftEarlier = {}, onShiftLater = {}, onTimeClick = {}, onFiltersClick = {},
+        )
+        Column(modifier = Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            ResultsCountLine("2 itinéraires · du plus tardif au plus tôt", checking = false, sort = ItinerarySort.LATEST_DEPARTURE, sorts = sortsFor(true), onSort = {})
+            JourneySummaryCard(
+                journey = ResultatsScreenshots.direct, onClick = {}, accentColor = androidx.compose.ui.graphics.Color(0xFF1E6FD9), highlighted = true,
+                departures = ResultatsScreenshots.directRuns, onDepartureClick = {}, arrivalNote = "arrivée 6 min avant l'heure demandée", arriveBy = true,
+            )
+            JourneySummaryCard(journey = ResultatsScreenshots.transfer, onClick = {}, accentColor = androidx.compose.ui.graphics.Color(0xFFE8590C))
+        }
     }
 
     /** Renders [content] on the screen's ground in both themes and saves `<name>-light/dark.png`. */

@@ -112,6 +112,22 @@ class OptionLanesTest {
     }
 
     @Test
+    fun `every ride of route k is drawn in that route's colour, walks keep theirs`() {
+        val path = listOf(47.20 to -1.55, 47.21 to -1.54)
+        val walked = JourneyFixtures.journey(
+            JourneyFixtures.walk(47.199 to -1.551, 47.20 to -1.55),
+            JourneyFixtures.ride("C2", "E2001A", path, path),
+            JourneyFixtures.ride("3", "0076BD", listOf(47.21 to -1.54, 47.22 to -1.53), listOf(47.21 to -1.54, 47.22 to -1.53)),
+        )
+        val other = JourneyFixtures.journey(JourneyFixtures.ride("C1", "C8102E", path, path))
+        optionRoutes(listOf(walked, other)).forEachIndexed { k, route ->
+            assertEquals(OPTION_COLORS[k], route.color)
+            route.legs.filterNot { it.isWalk }.forEach { assertEquals(OPTION_COLORS[k], it.color) }
+            route.legs.filter { it.isWalk }.forEach { assertEquals(WALK_COLOR, it.color) }
+        }
+    }
+
+    @Test
     fun `a tap picks the lane closest to the finger`() {
         // Three lanes 6 px apart, horizontal, listed in an arbitrary order.
         fun lane(y: Double) = listOf(listOf(doubleArrayOf(0.0, y), doubleArrayOf(100.0, y)))

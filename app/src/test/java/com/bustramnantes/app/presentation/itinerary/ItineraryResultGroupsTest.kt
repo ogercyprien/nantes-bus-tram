@@ -73,6 +73,26 @@ class ItineraryResultGroupsTest {
     }
 
     @Test
+    fun `arrive-by, the latest run stands for its route, the earlier ones follow latest first, no later runs`() {
+        val groups = resultGroups(journeys, ItinerarySort.LATEST_DEPARTURE, paris, arriveBy = true)
+        // Latest departure first: C1 at 11:00 (its latest run), the C1+23 at 10:32, the walk at 10:30.
+        assertEquals(listOf(3, 1, 4), groups.map { it.representative })
+        val c1 = groups.first().departures!!
+        assertEquals("11:05", c1.own.time)
+        // Journeys 2 (10:50) and 0 (10:35) as "Plus tôt", latest first; c1a's following 11:20 is not added.
+        assertEquals(listOf("10:50", "10:35"), c1.following.map { it.time })
+        assertEquals(listOf(2, 0), c1.following.map { it.journeyIndex })
+    }
+
+    @Test
+    fun `the sort menu and its default follow the time mode`() {
+        assertEquals(ItinerarySort.LATEST_DEPARTURE, defaultSort(arriveBy = true))
+        assertEquals(ItinerarySort.DEPARTURE, defaultSort(arriveBy = false))
+        assertEquals(false, ItinerarySort.LATEST_DEPARTURE in sortsFor(arriveBy = false))
+        assertEquals(false, ItinerarySort.DEPARTURE in sortsFor(arriveBy = true))
+    }
+
+    @Test
     fun `the representative is the earliest first ride, whatever the list order`() {
         val groups = resultGroups(listOf(c1c, c1a), ItinerarySort.DEPARTURE, paris)
         assertEquals(1, groups.single().representative)
