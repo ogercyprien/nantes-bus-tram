@@ -89,9 +89,11 @@ fun journeyMapModel(journey: Journey): JourneyMapModel? {
     return JourneyMapModel(legs, stops, first, last, journeyBubbles(journey))
 }
 
-/** Title colours of the boarding / alighting bubbles (the start dot's green; a red for "get off"). */
-internal const val BOARD_COLOR = "#2E7D32"
-internal const val ALIGHT_COLOR = "#C62828"
+/**
+ * Title colour of the boarding and alighting bubbles: the bubbles' default dark for both ("Descendez"
+ * in red read as an error; the words say which is which).
+ */
+internal const val BUBBLE_TITLE_COLOR = "#212121"
 
 /**
  * Where to board and alight each ride of [journey], as map bubbles at the **exact quays**
@@ -122,7 +124,7 @@ fun journeyBubbles(journey: Journey): List<MapBubble> {
             MapBubble(
                 key = "b$k", lat = board.lat, lon = board.lon, side = side,
                 rows = listOf(BubbleRow(listOf(badge), ride.directionName.takeIf { it.isNotBlank() }?.let { "→ $it" })),
-                title = "Montez ici", compactTitle = "Montez", titleColor = BOARD_COLOR,
+                title = "Montez ici", compactTitle = "Montez", titleColor = BUBBLE_TITLE_COLOR,
                 priority = priority, stopId = board.stopId,
             )
         }
@@ -130,7 +132,7 @@ fun journeyBubbles(journey: Journey): List<MapBubble> {
             MapBubble(
                 key = "a$k", lat = alight.lat, lon = alight.lon, side = side,
                 rows = listOf(BubbleRow(listOf(badge), alight.name.takeIf { it.isNotBlank() })),
-                title = "Descendez ici", compactTitle = "Descendez", titleColor = ALIGHT_COLOR,
+                title = "Descendez ici", compactTitle = "Descendez", titleColor = BUBBLE_TITLE_COLOR,
                 priority = priority, stopId = alight.stopId,
             )
         }

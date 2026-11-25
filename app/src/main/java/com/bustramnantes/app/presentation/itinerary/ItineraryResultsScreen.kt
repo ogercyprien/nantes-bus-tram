@@ -147,12 +147,7 @@ fun ItineraryResultsScreen(
             // chips don't flicker away while a shifted search loads and stay reachable when it found
             // nothing. The journey detail has its own small bar.
             if (isDetailShowing) {
-                ItineraryResultsTopBar(
-                    fromLabel = endpoints.fromLabel,
-                    toLabel = endpoints.toLabel,
-                    isDetail = true,
-                    onBackClick = { viewModel.onEvent(ItineraryResultsEvent.CloseJourneyDetail) },
-                )
+                // The detail is a map with a floating back button (JourneyDetailWithMap).
             } else {
                 ResultsHeader(
                     endpoints = endpoints,
@@ -204,7 +199,11 @@ fun ItineraryResultsScreen(
                 is ItineraryResultsUiState.Success -> {
                     val selectedJourney = state.selectedJourneyIndex?.let { state.journeys.getOrNull(it) }
                     if (selectedJourney != null) {
-                        JourneyDetailWithMap(journey = selectedJourney, onStopClick = onStopClick) { sheetModifier ->
+                        JourneyDetailWithMap(
+                            journey = selectedJourney,
+                            onStopClick = onStopClick,
+                            onBack = { viewModel.onEvent(ItineraryResultsEvent.CloseJourneyDetail) },
+                        ) { sheetModifier ->
                             JourneyDetailContent(
                                 journey = selectedJourney,
                                 onStopClick = onStopClick,
@@ -261,48 +260,6 @@ fun ItineraryResultsScreen(
     }
 }
 
-/**
- * The journey detail view: the journey on a map ([JourneyMap], full size) under a non-modal bottom
- * sheet holding the step-by-step [detail] - opened half-way, drag it up to read every step or down
- * to see the map (the map stays pannable under it, as on the Plan tab). Without any drawable geometry
- * the detail is shown alone.
- */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun JourneyDetailWithMap(
-    journey: Journey,
-    onStopClick: (stopId: String) -> Unit,
-    detail: @Composable (Modifier) -> Unit,
-) {
-    val model = remember(journey) { journeyMapModel(journey) }
-    if (model == null) {
-        detail(Modifier.fillMaxSize())
-        return
-    }
-    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-        val peek = maxHeight * DETAIL_SHEET_PEEK_FRACTION
-        BottomSheetScaffold(
-            scaffoldState = rememberBottomSheetScaffoldState(),
-            sheetPeekHeight = peek,
-            sheetDragHandle = { SheetHandle() },
-            sheetContent = {
-                // Fill the sheet so the detail's list drives it: collapsing once scrolled to the top.
-                detail(Modifier.fillMaxWidth().fillMaxHeight())
-            },
-            modifier = Modifier.fillMaxSize(),
-        ) {
-            JourneyMap(
-                model = model,
-                bottomInset = peek,
-                onStopClick = onStopClick,
-                modifier = Modifier.fillMaxSize(),
-            )
-        }
-    }
-}
-
-/** Share of the screen the detail sheet covers when it opens (the map shows above it). */
-private const val DETAIL_SHEET_PEEK_FRACTION = 0.5f
 
 
 /**
@@ -526,45 +483,6 @@ private fun LoadingContent(modifier: Modifier = Modifier) {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun ItineraryResultsTopBar(
-    fromLabel: String,
-    toLabel: String,
-    isDetail: Boolean,
-    onBackClick: () -> Unit,
-    onSwap: () -> Unit = {},
-) {
-    TopAppBar(
-        actions = {
-            // Reverse the trip in place (re-planned); not from the detail view, which shows one journey.
-            if (!isDetail) {
-                IconButton(onClick = onSwap) {
-                    Icon(imageVector = Icons.Filled.SwapVert, contentDescription = "Inverser départ et arrivée")
-                }
-            }
-        },
-        title = {
-            Column {
-                Text(
-                    text = if (isDetail) "Détail du trajet" else "Itinéraires",
-                    style = MaterialTheme.typography.titleMedium,
-                )
-                Text(
-                    text = "$fromLabel → $toLabel",
-                    style = MaterialTheme.typography.bodySmall,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        },
-        navigationIcon = {
-            IconButton(onClick = onBackClick) {
-                Icon(imageVector = Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Retour")
-            }
-        },
-    )
-}
 
 /** What the results list shows above its cards. [arriveBy] = the requested deadline, for the margins. */
 private data class ResultsListModel(

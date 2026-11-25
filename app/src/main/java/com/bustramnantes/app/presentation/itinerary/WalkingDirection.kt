@@ -3,7 +3,7 @@ package com.bustramnantes.app.presentation.itinerary
 import com.bustramnantes.app.domain.model.JourneySection
 import kotlin.math.roundToLong
 
-/** One 45°-wide compass sector: the arrow glyph plus its French "vers le/l' ..." phrase. */
+/** One 45°-wide compass sector: an arrow glyph (unused in the UI) and its French "vers le/l' ..." phrase. */
 private data class CompassSector(val arrow: String, val phrase: String)
 
 private val COMPASS_SECTORS = listOf(
@@ -28,11 +28,13 @@ private fun compassSectorFor(degrees: Double): CompassSector {
 }
 
 /**
- * Renders a walking leg, e.g. `"🚶 Marchez 320 m · ↑ vers le nord · ~4 min"`,
- * derived from [JourneySection.Walking.magneticDirection] and [JourneySection.Walking.distanceMeters].
+ * A walking leg in words, e.g. `"Marche 4 min · 320 m vers le nord"`, from
+ * [JourneySection.Walking.durationSeconds], [JourneySection.Walking.distanceMeters] and
+ * [JourneySection.Walking.magneticDirection]. No emoji or arrow glyph (the timeline draws the walk
+ * icon); the plain text share keeps its own wording.
  */
 fun formatWalkingSummary(section: JourneySection.Walking): String {
     val sector = compassSectorFor(section.magneticDirection)
-    val minutes = (section.durationSeconds / 60.0).roundToLong().coerceAtLeast(0L)
-    return "🚶 Marchez ${section.distanceMeters} m · ${sector.arrow} ${sector.phrase} · ~$minutes min"
+    val minutes = (section.durationSeconds / 60.0).roundToLong().coerceAtLeast(1L)
+    return "Marche $minutes min · ${section.distanceMeters} m ${sector.phrase}"
 }

@@ -103,6 +103,8 @@ class JourneyBubblesTest {
         val bubbles = journeyBubbles(JourneyFixtures.journey(c2, JourneyFixtures.walk(47.210 to -1.550, 47.210 to -1.5497), l26))
         assertEquals(listOf("b0", "a0", "b1", "a1"), bubbles.map { it.key })
         assertEquals(listOf("Montez ici", "Descendez ici", "Montez ici", "Descendez ici"), bubbles.map { it.title })
+        // Both in the same dark: red "Descendez" read as an error.
+        assertEquals(setOf(BUBBLE_TITLE_COLOR), bubbles.map { it.titleColor }.toSet())
         // At the quays themselves.
         assertEquals(47.210, bubbles[2].lat, 0.0)
         assertEquals(-1.5497, bubbles[2].lon, 0.0)

@@ -1,5 +1,7 @@
 package com.bustramnantes.app.presentation.itinerary.share
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -7,28 +9,25 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Notes
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Event
 import androidx.compose.material.icons.outlined.Image
-import androidx.compose.material.icons.outlined.Share
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -38,168 +37,155 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.bustramnantes.app.domain.model.Journey
+import com.bustramnantes.app.presentation.common.components.AppModalBottomSheet
 import com.bustramnantes.app.presentation.itinerary.formatClockTime
 import kotlinx.datetime.Clock
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.todayIn
 
 /**
- * Share icon + overflow menu for the journey detail: "Ajouter au calendrier" (opens
- * [JourneyCalendarDialog]), "Partager en texte" (system share sheet with [buildJourneyShareText])
- * and "Partager en image" (delegated to [onShareImage]: the caller owns the off-screen render of the
- * full detail, see `JourneyDetailContent`).
+ * "Partager le trajet", one sheet in place of the icon → menu → dialog chain: three rows,
+ * "Envoyer en texte" (system share sheet with [buildJourneyShareText]), "Envoyer en image"
+ * (delegated to [onShareImage]: the caller owns the off-screen render, see `JourneyDetailContent`;
+ * a spinner and disabled while [isImageBusy]) and "Ajouter au calendrier".
  *
- * [fromLabel]/[toLabel] are the search's endpoint labels (stop, address or current position).
+ * Calendar: one `ACTION_INSERT` intent creates exactly one event (no batch without the calendar
+ * permission). With one ride or none, the row inserts the whole-trip event at once - there is
+ * nothing to choose. With a transfer it expands, inside the sheet, "Trajet complet" then one row per
+ * ride, each with "Ajouter" / "Ajouté" (still tappable, in case the user cancelled in the calendar).
+ * [calendarFirst] = opened from the header's calendar button: that part is expanded already.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun JourneyShareButton(
+fun JourneyShareSheet(
     journey: Journey,
     fromLabel: String,
     toLabel: String,
     onShareImage: () -> Unit,
-    modifier: Modifier = Modifier,
-    isImageBusy: Boolean = false,
-) {
-    val context = LocalContext.current
-    var menuOpen by remember { mutableStateOf(false) }
-    var calendarDialogOpen by rememberSaveable { mutableStateOf(false) }
-
-    Box(modifier = modifier) {
-        IconButton(onClick = { menuOpen = true }) {
-            Icon(imageVector = Icons.Outlined.Share, contentDescription = "Partager le trajet")
-        }
-        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-            DropdownMenuItem(
-                text = { Text("Ajouter au calendrier") },
-                leadingIcon = { Icon(Icons.Outlined.Event, contentDescription = null) },
-                onClick = {
-                    menuOpen = false
-                    calendarDialogOpen = true
-                },
-            )
-            DropdownMenuItem(
-                text = { Text("Partager en texte") },
-                leadingIcon = { Icon(Icons.AutoMirrored.Outlined.Notes, contentDescription = null) },
-                onClick = {
-                    menuOpen = false
-                    val zone = TimeZone.currentSystemDefault()
-                    JourneyShareIntents.shareText(
-                        context = context,
-                        subject = journeyTitle(journey, fromLabel, toLabel),
-                        text = buildJourneyShareText(
-                            journey = journey,
-                            fromLabel = fromLabel,
-                            toLabel = toLabel,
-                            zone = zone,
-                            today = Clock.System.todayIn(zone),
-                        ),
-                    )
-                },
-            )
-            DropdownMenuItem(
-                text = { Text("Partager en image") },
-                leadingIcon = { Icon(Icons.Outlined.Image, contentDescription = null) },
-                enabled = !isImageBusy,
-                onClick = {
-                    menuOpen = false
-                    onShareImage()
-                },
-            )
-        }
-    }
-
-    if (calendarDialogOpen) {
-        JourneyCalendarDialog(
-            journey = journey,
-            fromLabel = fromLabel,
-            toLabel = toLabel,
-            onDismiss = { calendarDialogOpen = false },
-        )
-    }
-}
-
-/**
- * "Ajouter au calendrier" chooser.
- *
- * One `ACTION_INSERT` intent creates exactly one event and there is no batch variant that works
- * without the calendar permission, so the dialog lists every option with its own "Ajouter" button:
- * - **Trajet complet**: one event spanning the whole trip, legs listed in the description;
- * - **one row per bus/tram ride**: `"Bus C2 → Talensac"` at the boarding stop.
- *
- * Tapping a button opens the calendar app prefilled; the dialog stays open underneath, so after
- * saving the user comes back to it and adds the next leg. Rows already sent are ticked ("Ajouté")
- * so it is obvious where they left off (still tappable, in case the user cancelled in the calendar).
- */
-@Composable
-private fun JourneyCalendarDialog(
-    journey: Journey,
-    fromLabel: String,
-    toLabel: String,
     onDismiss: () -> Unit,
+    isImageBusy: Boolean = false,
+    calendarFirst: Boolean = false,
 ) {
     val context = LocalContext.current
     val zone = remember { TimeZone.currentSystemDefault() }
     val rides = remember(journey, fromLabel, toLabel) {
         journey.toShareLegs(fromLabel, toLabel).filterIsInstance<ShareLeg.Ride>()
     }
+    var calendarOpen by rememberSaveable { mutableStateOf(calendarFirst) }
     // Index -1 = the whole-trip event, 0..n = rides[i].
     val added = remember(journey) { mutableStateListOf<Int>() }
+    val times = "${formatClockTime(journey.departureTime, zone)} - ${formatClockTime(journey.arrivalTime, zone)}"
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Ajouter au calendrier") },
-        text = {
-            Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
-                Text(
-                    text = "Votre agenda s'ouvre pré-rempli : enregistrez l'événement, puis revenez ici " +
-                        "pour ajouter le suivant.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+    AppModalBottomSheet(onDismiss = onDismiss, title = "Partager le trajet") {
+        Text(
+            text = "${formatClockTime(journey.departureTime, zone)} → ${formatClockTime(journey.arrivalTime, zone)} · $fromLabel → $toLabel",
+            fontSize = 14.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 2,
+            modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 8.dp),
+        )
+        ShareRow(
+            icon = Icons.AutoMirrored.Outlined.Notes,
+            title = "Envoyer en texte",
+            subtitle = "Les étapes, en quelques lignes",
+            onClick = {
+                JourneyShareIntents.shareText(
+                    context = context,
+                    subject = journeyTitle(journey, fromLabel, toLabel),
+                    text = buildJourneyShareText(journey = journey, fromLabel = fromLabel, toLabel = toLabel, zone = zone, today = Clock.System.todayIn(zone)),
                 )
-                Spacer(modifier = Modifier.height(12.dp))
+                onDismiss()
+            },
+        )
+        ShareRow(
+            icon = Icons.Outlined.Image,
+            title = "Envoyer en image",
+            subtitle = "Le trajet tel qu'affiché ici",
+            busy = isImageBusy,
+            onClick = { onShareImage() },
+        )
+        ShareRow(
+            icon = Icons.Outlined.Event,
+            title = "Ajouter au calendrier",
+            subtitle = if (rides.size > 1) "Trajet complet ou un événement par ligne" else "1 événement · $times",
+            onClick = {
+                if (rides.size > 1) {
+                    calendarOpen = !calendarOpen
+                } else {
+                    JourneyShareIntents.addToCalendar(context, buildJourneyCalendarEvent(journey, fromLabel, toLabel, zone))
+                    onDismiss()
+                }
+            },
+        )
+        if (calendarOpen && rides.size > 1) {
+            Column(modifier = Modifier.padding(horizontal = 16.dp).verticalScroll(rememberScrollState())) {
+                Text(
+                    text = "Votre agenda s'ouvre pré-rempli, un événement à la fois.",
+                    fontSize = 13.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(vertical = 4.dp),
+                )
                 CalendarOptionRow(
                     title = "Trajet complet",
-                    subtitle = "${formatClockTime(journey.departureTime, zone)}-" +
-                        formatClockTime(journey.arrivalTime, zone),
+                    subtitle = times,
                     isAdded = -1 in added,
                     onAdd = {
-                        JourneyShareIntents.addToCalendar(
-                            context,
-                            buildJourneyCalendarEvent(journey, fromLabel, toLabel, zone),
-                        )
+                        JourneyShareIntents.addToCalendar(context, buildJourneyCalendarEvent(journey, fromLabel, toLabel, zone))
                         if (-1 !in added) added += -1
                     },
                 )
-                if (rides.isNotEmpty()) {
-                    HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
-                    Text(
-                        text = "Un événement par trajet en bus/tram",
-                        style = MaterialTheme.typography.labelLarge,
+                rides.forEachIndexed { index, ride ->
+                    val event = buildLegCalendarEvent(ride, zone)
+                    CalendarOptionRow(
+                        title = event.title,
+                        subtitle = "${formatClockTime(ride.start, zone)} - ${formatClockTime(ride.end, zone)}" +
+                            (event.location?.let { " · $it" } ?: ""),
+                        isAdded = index in added,
+                        onAdd = {
+                            JourneyShareIntents.addToCalendar(context, event)
+                            if (index !in added) added += index
+                        },
                     )
-                    rides.forEachIndexed { index, ride ->
-                        val event = buildLegCalendarEvent(ride, zone)
-                        CalendarOptionRow(
-                            title = event.title,
-                            subtitle = "${formatClockTime(ride.start, zone)}-${formatClockTime(ride.end, zone)}" +
-                                (event.location?.let { " · $it" } ?: ""),
-                            isAdded = index in added,
-                            onAdd = {
-                                JourneyShareIntents.addToCalendar(context, event)
-                                if (index !in added) added += index
-                            },
-                        )
-                    }
                 }
             }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) { Text("Fermer") }
-        },
-    )
+        }
+        Spacer(Modifier.height(8.dp))
+    }
+}
+
+/** A 64 dp row with a 40 dp icon disc, a title and its subtitle. */
+@Composable
+private fun ShareRow(icon: ImageVector, title: String, subtitle: String, onClick: () -> Unit, busy: Boolean = false) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 64.dp)
+            .clickable(enabled = !busy, onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier.size(40.dp).background(MaterialTheme.colorScheme.surfaceContainerHigh, CircleShape),
+        ) {
+            if (busy) {
+                CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(20.dp))
+            } else {
+                Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(22.dp))
+            }
+        }
+        Spacer(Modifier.width(14.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(title, fontSize = 16.sp, fontWeight = FontWeight.Medium)
+            Text(subtitle, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
 }
 
 @Composable

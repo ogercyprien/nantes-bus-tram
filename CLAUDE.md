@@ -221,6 +221,16 @@ timetable. Real time = SIRI + GTFS-RT only. Since 2026-11 not even the plan-app 
   direction" / "Descendez ici [C6] stop name" (compact "Montez [C6]" below z16, from z11), pushed away
   from the bubbles nearby (a transfer's two quays) and off the ride's own line; tap = Stop Detail.
   Walk legs already start/end exactly at the quays (`WalkGraph.pathTo` ends on the target's own point).
+- **Journey detail content** (`JourneyDetailContent`): header "17:27 → 17:37" + "11 min · direct · 3
+  min de marche", calendar and share disc buttons → `JourneyShareSheet` (text, image, calendar: one
+  ride = the whole-trip event at once; with a transfer the sheet lists "Trajet complet" + one event
+  per ride). Then ONE timeline (`journeyTimeline`, pure, `JourneyTimelineTest`; `JourneyTimelineView`):
+  Origin (a first walk) / Board (badge + "vers …", "Temps réel" with the live dot or "Horaire
+  théorique" in words, the phantom sentence, one disruption line, "3 arrêts · 8 min" expanding the
+  stops, "Ensuite" pills, "Horaires") / Alight (walk "Marche 3 min · 196 m vers le nord-ouest" or
+  "Correspondance · 4 min") / Destination (always last; a final ride's alighting is the destination).
+  The shared image draws the same timeline expanded. Bubbles: "Montez ici" / "Descendez ici" both
+  dark. Detail mode has no top bar: a floating back button over the map (`JourneyDetailScreen.kt`).
 - **Results map**: the results list sits in a non-modal sheet (opens at 55 % of the screen, collapses
   to a strip showing the highlighted journey - tap it for the detail) over `ItineraryOptionsMap`:
   journeys are grouped by route (`optionRoutes`: same lines between the same stops = one line on the
@@ -583,7 +593,7 @@ Tests (`:transit`): `GtfsConverterTest`, `RaptorTest`, `RealtimeTest`,
 `RealNetworkBenchmarkTest` (seed network), `RideShapesTest`, `LineMapRegressionTest`, `LineMapFormatTest`
 (opt-in renderer: `LineMapComparisonTest`). Tests (`:app`): `NetworkIndexTest`, `FavoriteRekeyerTest`,
 `StopMergeTest`, `RealtimeGatewayTest`, `RequestBudgetTest`, `LocalItineraryRepositoryTest`,
-`JourneyPhantomCheckTest`, `JourneyWalkTrimmingTest`, `DepartureGroupingTest`, `PhantomDeparturesTest`, `HomeFormattingTest`, `FavoriteGroupsTest`, `SearchStopsUseCaseTest`, `SearchSectionsTest`, `HighlightRangesTest`, `SplitAddressLabelTest`, `ItineraryFormViewModelTest`, `ResultsLabelsTest`, `RecentTripRepositoryTest`, `ShortFrenchDateTest`, `RouteEncodingTest`,
+`JourneyPhantomCheckTest`, `JourneyWalkTrimmingTest`, `DepartureGroupingTest`, `PhantomDeparturesTest`, `HomeFormattingTest`, `FavoriteGroupsTest`, `SearchStopsUseCaseTest`, `SearchSectionsTest`, `HighlightRangesTest`, `SplitAddressLabelTest`, `ItineraryFormViewModelTest`, `ResultsLabelsTest`, `JourneyTimelineTest`, `RecentTripRepositoryTest`, `ShortFrenchDateTest`, `RouteEncodingTest`,
 `LiveApiShapeDecodingTest`, `ErrorMessagesTest`, `ItineraryTimeShiftTest`,
 `JourneyShareTextTest`, `TimetableHourBlocksTest`, `StopDetailFavoritesTest`, `GtfsRtDisruptionRepositoryTest`,
 `DisruptionRelevanceTest`, `StreetWalkPlanningTest`, `JourneyMapModelTest` (+ `JourneyBubblesTest`), `OptionLanesTest`, `LineMapLayersTest`,

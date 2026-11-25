@@ -40,7 +40,11 @@ import com.bustramnantes.app.presentation.common.theme.BusEtTramTheme
 import com.bustramnantes.app.presentation.home.EditModeList
 import com.bustramnantes.app.presentation.itinerary.ItineraryEndpointsUiState
 import com.bustramnantes.app.presentation.itinerary.ItinerarySort
+import com.bustramnantes.app.presentation.itinerary.JourneyDetailHeader
 import com.bustramnantes.app.presentation.itinerary.JourneySummaryCard
+import com.bustramnantes.app.presentation.itinerary.JourneyTimelineView
+import com.bustramnantes.app.presentation.itinerary.TimelineActions
+import com.bustramnantes.app.presentation.itinerary.journeyTimeline
 import com.bustramnantes.app.presentation.itinerary.ResultsCountLine
 import com.bustramnantes.app.presentation.itinerary.ResultsHeader
 import com.bustramnantes.app.presentation.itinerary.sortsFor
@@ -222,6 +226,16 @@ class ScreenshotTest {
                 departures = ResultatsScreenshots.directRuns, onDepartureClick = {}, arrivalNote = "arrivée 6 min avant l'heure demandée", arriveBy = true,
             )
             JourneySummaryCard(journey = ResultatsScreenshots.transfer, onClick = {}, accentColor = androidx.compose.ui.graphics.Color(0xFFE8590C))
+        }
+    }
+
+    @Test
+    fun trajet() = screenshot("trajet") {
+        val journey = ResultatsScreenshots.transferWithWalks
+        Column(modifier = Modifier.padding(horizontal = 16.dp)) {
+            JourneyDetailHeader(journey, onCalendar = {}, onShare = {})
+            androidx.compose.foundation.layout.Spacer(Modifier.padding(top = 16.dp))
+            JourneyTimelineView(nodes = journeyTimeline(journey, "Ma position", "12 avenue Camus"), actions = TimelineActions(onStopClick = {}))
         }
     }
 
