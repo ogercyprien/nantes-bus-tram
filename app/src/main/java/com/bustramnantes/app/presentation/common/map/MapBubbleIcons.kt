@@ -28,7 +28,7 @@ import kotlin.math.max
  */
 object MapBubbleIcons {
     /** Outline of an emphasised bubble: the Plan tab's selected-stop ring colour. */
-    const val EMPHASIS_COLOR = "#FF6D00"
+    const val EMPHASIS_COLOR = "#00658F"
     private const val BORDER_COLOR = "#9E9E9E"
     private const val TEXT_COLOR = "#212121"
 

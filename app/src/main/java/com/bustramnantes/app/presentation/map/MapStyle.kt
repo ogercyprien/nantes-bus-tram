@@ -107,8 +107,10 @@ object MapStyleIds {
                     interpolate(
                         linear(),
                         zoom(),
-                        stop(11, literal(4.0f)),
-                        stop(14, literal(7.0f)),
+                        stop(11, literal(1.5f)),
+                        stop(12.5, literal(2.5f)),
+                        stop(14, literal(5.0f)),
+                        stop(16, literal(8.0f)),
                         stop(18, literal(12.0f)),
                     ),
                 ),
@@ -118,7 +120,8 @@ object MapStyleIds {
                     interpolate(
                         linear(),
                         zoom(),
-                        stop(11, literal(1.5f)),
+                        stop(11, literal(0.75f)),
+                        stop(14, literal(1.5f)),
                         stop(18, literal(3.0f)),
                     ),
                 ),

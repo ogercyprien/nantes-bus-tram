@@ -50,6 +50,7 @@ import com.bustramnantes.app.presentation.common.components.OfflineAwareContent
 import com.bustramnantes.app.presentation.common.components.SheetHandle
 import com.bustramnantes.app.presentation.common.map.MapBubble
 import com.bustramnantes.app.presentation.common.map.MapBubbleLayers
+import com.bustramnantes.app.presentation.common.map.BubbleSide
 import com.bustramnantes.app.presentation.common.map.MapBubbles
 import com.bustramnantes.app.presentation.common.map.NaolibMapView
 import com.bustramnantes.app.presentation.common.navigation.Screen
@@ -76,6 +77,7 @@ import org.maplibre.android.geometry.LatLngBounds
 import org.maplibre.android.geometry.LatLng
 import org.maplibre.android.location.LocationComponent
 import org.maplibre.android.location.LocationComponentActivationOptions
+import org.maplibre.android.location.LocationComponentOptions
 import org.maplibre.android.location.modes.CameraMode
 import org.maplibre.android.location.modes.RenderMode
 import org.maplibre.android.maps.MapLibreMap
@@ -104,8 +106,13 @@ private const val LOCATION_POLL_ATTEMPTS = 6
 private const val LOCATION_POLL_DELAY_MS = 500L
 /** Half-size (dp) of the padded box used to make tapping a stop marker forgiving. */
 private const val TAP_TOLERANCE_DP = 20f
-/** Peek height of the in-screen Stop Detail sheet - shows the header + actions + first departures. */
-private val STOP_SHEET_PEEK_HEIGHT = 300.dp
+/**
+ * Peek height of the in-screen Stop Detail sheet: the header, the actions, the disruption line, the
+ * board's first line and two departure rows - at most this, and never more than
+ * [STOP_SHEET_PEEK_FRACTION] of the screen.
+ */
+private val STOP_SHEET_MAX_PEEK = 380.dp
+private const val STOP_SHEET_PEEK_FRACTION = 0.55f
 /** Zooms the camera keeps to when it shows a stop's quays: close enough to tell the pavements apart. */
 private const val QUAYS_MIN_ZOOM = 15.5
 private const val QUAYS_MAX_ZOOM = 18.0
@@ -152,6 +159,8 @@ fun MapScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
+    val screenHeight = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp.dp
+    val stopSheetPeek = minOf(STOP_SHEET_MAX_PEEK, screenHeight * STOP_SHEET_PEEK_FRACTION)
 
     // "Voir sur la carte" delivers the stop id to preselect on THIS Map back-stack entry's own
     // SavedStateHandle (see NavController.showStopOnMap). It must be read from the entry's handle -
@@ -210,6 +219,9 @@ fun MapScreen(
     // The selected stop's boarding points and their bubbles (see "Where to board" above).
     var quays by remember { mutableStateOf<List<BoardingQuay>>(emptyList()) }
     var bubbles by remember { mutableStateOf<List<MapBubble>>(emptyList()) }
+    // The drawn size of each bubble (side, width, height px) and the padding the camera last used.
+    var bubbleSizes by remember { mutableStateOf<List<Triple<BubbleSide, Int, Int>>>(emptyList()) }
+    var lastQuaysPadding by remember { mutableStateOf(IntArray(4)) }
     val latestBubbles by rememberUpdatedState(bubbles)
     val bubbleLayers = remember { MapBubbleLayers(fullFromZoom = QUAY_BUBBLES_FULL_ZOOM, minZoom = QUAY_BUBBLES_MIN_ZOOM) }
 
@@ -227,13 +239,21 @@ fun MapScreen(
     }
 
     // The camera on [points] (quays), above the sheet's peek and below the search bar.
+    // The padding leaves room for the bubbles as drawn ([bubbleSizes], MapBubbles.paddingFor), so a
+    // bubble beside its quay is never cut by the screen edge, the search bar or the sheet.
+    fun quaysPadding(): IntArray {
+        val density = context.resources.displayMetrics.density
+        val base = intArrayOf(
+            (16 * density).toInt(), (88 * density).toInt(), (16 * density).toInt(),
+            ((stopSheetPeek.value + 16) * density).toInt(),
+        )
+        return MapBubbles.paddingFor(bubbleSizes, base, (16 * density).toInt())
+    }
+
     fun showQuays(points: List<LatLng>) {
         val map = mapLibreMap ?: return
-        val density = context.resources.displayMetrics.density
-        val padding = intArrayOf(
-            (72 * density).toInt(), (140 * density).toInt(), (72 * density).toInt(),
-            ((STOP_SHEET_PEEK_HEIGHT.value + 56) * density).toInt(),
-        )
+        val padding = quaysPadding()
+        lastQuaysPadding = padding
         cameraForQuays(map, points, padding, QUAYS_MIN_ZOOM, QUAYS_MAX_ZOOM)?.let {
             map.animateCamera(CameraUpdateFactory.newCameraPosition(it), CAMERA_ANIM_MS)
         }
@@ -402,6 +422,15 @@ fun MapScreen(
         val density = context.resources.displayMetrics.density
         val rendered = withContext(Dispatchers.Default) { MapBubbleLayers.render(bubbles, density) }
         bubbleLayers.show(s, rendered)
+        bubbleSizes = bubbles.mapNotNull { b ->
+            rendered.images["bubble-${b.key}-full"]?.let { Triple(b.side, it.width, it.height) }
+        }
+        // The camera was placed before the bubbles were drawn: place it again when they need more room.
+        val sel = selection
+        if (sel != null && quays.isNotEmpty()) {
+            val wanted = quaysPadding()
+            if (wanted.indices.any { kotlin.math.abs(wanted[it] - lastQuaysPadding[it]) > 8 }) showQuays(quayPoints(sel.focus))
+        }
     }
 
     // "Voir sur la carte": preselect + open the sheet for the stop the dialog handed us (via this
@@ -530,7 +559,7 @@ fun MapScreen(
     BottomSheetScaffold(
         scaffoldState = sheetState,
         snackbarHost = { SnackbarHost(snackbarHostState) },
-        sheetPeekHeight = STOP_SHEET_PEEK_HEIGHT,
+        sheetPeekHeight = stopSheetPeek,
         sheetDragHandle = { SheetHandle() },
         sheetContent = {
             // Rendered only while a stop is targeted; the sheet is Hidden otherwise. "Voir sur la
@@ -605,8 +634,21 @@ private fun enableLocationComponent(map: MapLibreMap, style: Style, context: Con
     if (!context.hasLocationPermission()) return null
     return try {
         val locationComponent = map.locationComponent
+        // The puck (with its accuracy circle and pulse) above the stops and bubbles, so it is never
+        // buried under markers at city zoom.
+        val above = listOf(
+            com.bustramnantes.app.presentation.common.map.MapBubbleLayers.LAYER_EMPHASISED,
+            com.bustramnantes.app.presentation.common.map.MapBubbleLayers.LAYER_BUBBLES,
+            MapStyleIds.LAYER_SELECTED_STOP,
+            LineMapLayers.LAYER_DOTS,
+            MapStyleIds.LAYER_STOPS,
+        ).firstOrNull { style.getLayer(it) != null }
+        val options = LocationComponentOptions.builder(context)
+            .pulseEnabled(true)
+            .apply { if (above != null) layerAbove(above) }
+            .build()
         locationComponent.activateLocationComponent(
-            LocationComponentActivationOptions.builder(context, style).build(),
+            LocationComponentActivationOptions.builder(context, style).locationComponentOptions(options).build(),
         )
         locationComponent.isLocationComponentEnabled = true
         locationComponent.cameraMode = CameraMode.NONE

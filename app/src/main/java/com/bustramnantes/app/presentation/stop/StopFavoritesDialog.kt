@@ -1,5 +1,9 @@
 package com.bustramnantes.app.presentation.stop
 
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.ui.text.font.FontWeight
+import com.bustramnantes.app.presentation.common.components.AppModalBottomSheet
 import com.bustramnantes.app.domain.util.DepartureGroup
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
@@ -33,12 +37,13 @@ import com.bustramnantes.app.presentation.common.components.LineBadge
 import com.bustramnantes.app.presentation.common.components.LineBadgeSize
 
 /**
- * "Favoris à <arrêt>": the star action once the stop has at least one favorite. Two parts:
+ * "Favoris à <arrêt>", a sheet: the star action once the stop has at least one favorite. Two parts:
  * - "Gérer les favoris à cet arrêt" - one row per saved favorite (badge + what it follows) with
  *   Modifier (opens [FavoriteGranularityDialog] in edit mode) and Retirer (immediate, undoable from
  *   the snackbar);
  * - "Ajouter un favori à cet arrêt" - the same picker as for a stop without favorites.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun StopFavoritesDialog(
     stopName: String,
@@ -52,43 +57,36 @@ fun StopFavoritesDialog(
     val modesByLineId = remember(departureGroups) {
         departureGroups.toLineChoices().associate { it.lineId to it.transportMode }
     }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Favoris à $stopName") },
-        text = {
-            Column {
-                Text(
-                    text = "Gérer les favoris à cet arrêt",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(bottom = 4.dp),
+    AppModalBottomSheet(onDismiss = onDismiss, title = "Favoris à $stopName") {
+        Column(modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 16.dp)) {
+            Text(
+                text = "Gérer les favoris à cet arrêt",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(bottom = 4.dp),
+            )
+            favorites.forEach { favorite ->
+                FavoriteRow(
+                    favorite = favorite,
+                    mode = favorite.lineId?.let(modesByLineId::get) ?: TransportMode.BUS,
+                    onEdit = { onEdit(favorite) },
+                    onRemove = { onRemove(favorite) },
                 )
-                favorites.forEach { favorite ->
-                    FavoriteRow(
-                        favorite = favorite,
-                        mode = favorite.lineId?.let(modesByLineId::get) ?: TransportMode.BUS,
-                        onEdit = { onEdit(favorite) },
-                        onRemove = { onRemove(favorite) },
-                    )
-                }
-                HorizontalDivider(Modifier.padding(vertical = 8.dp))
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable(onClick = onAdd)
-                        .padding(vertical = 12.dp),
-                ) {
-                    Icon(Icons.Filled.Add, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                    Spacer(Modifier.width(12.dp))
-                    Text("Ajouter un favori à cet arrêt", color = MaterialTheme.colorScheme.primary)
-                }
             }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) { Text("Fermer") }
-        },
-    )
+            HorizontalDivider(Modifier.padding(vertical = 8.dp))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 52.dp)
+                    .clickable(onClick = onAdd),
+            ) {
+                Icon(Icons.Filled.Add, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                Spacer(Modifier.width(12.dp))
+                Text("Ajouter un favori à cet arrêt", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+            }
+        }
+    }
 }
 
 @Composable

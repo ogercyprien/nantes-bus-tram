@@ -210,6 +210,8 @@ class StopDetailViewModel @Inject constructor(
             is StopDetailEvent.RemoveFavoriteClicked -> removeFavorite(event.favorite)
             is StopDetailEvent.UndoRemoveFavoriteClicked ->
                 viewModelScope.launch { removeFavoriteUseCase.undo(event.favorite) }
+            is StopDetailEvent.UndoAddFavoriteClicked ->
+                viewModelScope.launch { removeFavoriteUseCase.remove(event.favorite) }
             StopDetailEvent.PlanFromHereClicked -> emitPlanEffect(SearchPrefillTarget.DEPART)
             StopDetailEvent.PlanToHereClicked -> emitPlanEffect(SearchPrefillTarget.ARRIVE)
             StopDetailEvent.RetryDeparturesClicked -> restartTimetablePolling()
@@ -413,7 +415,7 @@ class StopDetailViewModel @Inject constructor(
                 )
                 _effects.emit(StopDetailEffect.ShowMessage("Favori modifié"))
             } else {
-                addFavoriteUseCase(
+                val added = addFavoriteUseCase(
                     type = choice.type,
                     stopId = currentStopId,
                     stopName = uiState.value.displayName,
@@ -424,7 +426,14 @@ class StopDetailViewModel @Inject constructor(
                     direction = choice.direction,
                     directionName = choice.directionName,
                 )
-                _effects.emit(StopDetailEffect.ShowMessage("Favori ajouté"))
+                // Undoable like a removal: "Annuler" takes it out again, with no second snackbar.
+                _effects.emit(
+                    StopDetailEffect.ShowMessage(
+                        message = "Favori ajouté",
+                        actionLabel = "Annuler",
+                        action = StopDetailEvent.UndoAddFavoriteClicked(added),
+                    ),
+                )
             }
             _uiState.update { it.copy(isSavingFavorite = false, favoriteDialog = null) }
         }

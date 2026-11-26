@@ -31,7 +31,7 @@ class AddFavoriteUseCase @Inject constructor(
         lineTextColor: String? = null,
         direction: String? = null,
         directionName: String? = null,
-    ) {
+    ): Favorite {
         val includeLine = type != FavoriteType.STOP
         val includeDirection = type == FavoriteType.STOP_LINE_DIRECTION
 
@@ -50,5 +50,6 @@ class AddFavoriteUseCase @Inject constructor(
             addedAt = System.currentTimeMillis(),
         )
         favoriteRepository.addFavorite(favorite)
+        return favorite
     }
 }

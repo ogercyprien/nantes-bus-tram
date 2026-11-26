@@ -112,6 +112,23 @@ object MapBubbles {
      * Each bubble sits on the side away from the stop's other quays. Quays boarding one of [focus]
      * (the directions the sheet focuses) are [MapBubble.emphasised] and come first.
      */
+    /**
+     * The camera padding (left, top, right, bottom, px) that keeps every bubble of a stop on screen:
+     * [base] (the search bar above, the sheet's peek below, a margin on the sides) plus, for each
+     * side, the largest bubble drawn on that side ([sized]: side, width, height in px) and [marginPx].
+     * A bubble above its quay needs room above the quays, one to the left room on the left, etc.
+     */
+    fun paddingFor(sized: List<Triple<BubbleSide, Int, Int>>, base: IntArray, marginPx: Int): IntArray {
+        fun extent(side: BubbleSide, horizontal: Boolean) =
+            sized.filter { it.first == side }.maxOfOrNull { if (horizontal) it.second else it.third }?.plus(marginPx) ?: 0
+        return intArrayOf(
+            base[0] + extent(BubbleSide.LEFT, horizontal = true),
+            base[1] + extent(BubbleSide.ABOVE, horizontal = false),
+            base[2] + extent(BubbleSide.RIGHT, horizontal = true),
+            base[3] + extent(BubbleSide.BELOW, horizontal = false),
+        )
+    }
+
     fun forQuays(quays: List<BoardingQuay>, focus: Set<LineDirection>, stopId: String?): List<MapBubble> {
         val points = quays.map { it.lat to it.lon }
         return quays.mapIndexed { i, quay ->

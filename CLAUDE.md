@@ -473,8 +473,10 @@ changing a rule, and keep it in step with the code.**
     star). Camera: fits the quays above the sheet's peek, zoom clamped 15.5-18 (`cameraForQuays`), on
     each selection (the tapped side's quays for a split stop). Linked through the sheet's focus: a tap
     on a bubble (or its dot) focuses its directions (`selectStop(id, focus)`); "Où monter" (pin icon)
-    on a direction block, Plan tab only, focuses it and sends `StopDetailEffect.LocateOnMap` (sheet to
-    its peek, camera on its quay). Focused quays' bubbles are outlined orange, always full, never hidden.
+    in an expanded direction row, Plan tab only, focuses it and sends `StopDetailEffect.LocateOnMap` (sheet to
+    its peek, camera on its quay). Focused quays' bubbles are outlined in primary (`EMPHASIS_COLOR`),
+    always full, never hidden; the selected-stop ring stays orange. The camera's padding leaves room
+    for the drawn bubbles on each side (`MapBubbles.paddingFor`), placed again once they are drawn.
     Bubbles go when the ring does (tap away).
 - **Map bubbles** (`presentation/common/map/`, shared by the Plan tab and the itinerary maps):
   `MapBubble` (pure model: title, rows of `BubbleBadge` + label, `BubbleSide`, priority, emphasis);
@@ -495,12 +497,21 @@ changing a rule, and keep it in step with the code.**
   the camera back on it); a sheet left open with no stop behind it (none, or not found) is hidden.
 
 ## Favorites (Stop Detail star)
+- **The sheet body** (`StopDetailSheetInner`): name (24 sp) + "Côté Perray, Jules Verne" for a split
+  stop's side (`focusSubtitle`), badges, a star disc and (off the map) a map disc; "Partir d'ici" /
+  "Y aller" tonal buttons; ONE disruption line (`disruptionLine`; several → a sheet); "Prochains
+  départs" + status (live dot + "Temps réel · 10:59"); one 58 dp row per direction
+  (`StopDirectionRow`: badge, direction, a star when a favourite follows it - `isCoveredByFavorite` -,
+  next departure large, chevron; tap expands "17:43 · 5 min" lines + "Où monter" / "Horaires").
+  Plan tab peek = min(380 dp, 55 % of the screen). Stop dots are small at city zoom
+  (`LaneGeometry.MARKER_RADIUS`, `MapStyle`; the tap box is unchanged); the location puck is drawn
+  above the markers and bubbles.
 - No favorite at the stop: the star ("Mettre en favori") opens the picker (`FavoriteGranularityDialog`,
-  Add mode). With some: "Favoris (n)" opens `StopFavoritesDialog` - "Gérer les favoris à cet arrêt" (a
+  a sheet, Add mode; line chips are badges). With some: the filled star opens `StopFavoritesDialog` (a sheet) - "Gérer les favoris à cet arrêt" (a
   row per favorite: Modifier / Retirer) + "Ajouter un favori à cet arrêt". State = `FavoriteDialog`
   (`Manage | Add | Edit`); Annuler in Add/Edit returns to the list when opened from it.
 - **Modifier rewrites in place** (`UpdateFavoriteUseCase`): same id (home widgets are bound to it),
-  position and `addedAt`. Retirer is immediate + snackbar "Annuler" (`restoreFavorite`, back at its
+  position and `addedAt`. "Favori ajouté" has "Annuler" too (`UndoAddFavoriteClicked`, removes it silently). Retirer is immediate + snackbar "Annuler" (`restoreFavorite`, back at its
   Home position, Home's undo too). The picker's confirm never removes: an exact twin of another saved
   favorite is disabled ("Déjà dans vos favoris"); overlaps (whole stop + a line) are allowed.
 - Home card menu "Modifier" (and the pencil of Accueil's edit mode) opens Stop Detail with
@@ -593,7 +604,7 @@ Tests (`:transit`): `GtfsConverterTest`, `RaptorTest`, `RealtimeTest`,
 `RealNetworkBenchmarkTest` (seed network), `RideShapesTest`, `LineMapRegressionTest`, `LineMapFormatTest`
 (opt-in renderer: `LineMapComparisonTest`). Tests (`:app`): `NetworkIndexTest`, `FavoriteRekeyerTest`,
 `StopMergeTest`, `RealtimeGatewayTest`, `RequestBudgetTest`, `LocalItineraryRepositoryTest`,
-`JourneyPhantomCheckTest`, `JourneyWalkTrimmingTest`, `DepartureGroupingTest`, `PhantomDeparturesTest`, `HomeFormattingTest`, `FavoriteGroupsTest`, `SearchStopsUseCaseTest`, `SearchSectionsTest`, `HighlightRangesTest`, `SplitAddressLabelTest`, `ItineraryFormViewModelTest`, `ResultsLabelsTest`, `JourneyTimelineTest`, `RecentTripRepositoryTest`, `ShortFrenchDateTest`, `RouteEncodingTest`,
+`JourneyPhantomCheckTest`, `JourneyWalkTrimmingTest`, `DepartureGroupingTest`, `PhantomDeparturesTest`, `HomeFormattingTest`, `FavoriteGroupsTest`, `SearchStopsUseCaseTest`, `SearchSectionsTest`, `HighlightRangesTest`, `SplitAddressLabelTest`, `ItineraryFormViewModelTest`, `ResultsLabelsTest`, `JourneyTimelineTest`, `StopSheetModelTest`, `RecentTripRepositoryTest`, `ShortFrenchDateTest`, `RouteEncodingTest`,
 `LiveApiShapeDecodingTest`, `ErrorMessagesTest`, `ItineraryTimeShiftTest`,
 `JourneyShareTextTest`, `TimetableHourBlocksTest`, `StopDetailFavoritesTest`, `GtfsRtDisruptionRepositoryTest`,
 `DisruptionRelevanceTest`, `StreetWalkPlanningTest`, `JourneyMapModelTest` (+ `JourneyBubblesTest`), `OptionLanesTest`, `LineMapLayersTest`,

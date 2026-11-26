@@ -228,6 +228,11 @@ bridge); Commerce is the only other candidate if it ever needs the same.
 - **Staggered quays get the dot between them**: the marker is the node nearest the quays' mean among
   all nodes of the segments the quays are on. Mont Blanc's dot was at one end, 110 m from the other
   quay.
+- **Small at city zoom** (`LaneGeometry.MARKER_RADIUS` / `MARKER_STROKE`, and the app's stop dots
+  in `MapStyle`): radius 1.5 / 2.5 / 5 / 8 / 12 dp at z11 / 12.5 / 14 / 16 / 18, ring 0.75 dp at
+  z11. At 4 dp a marker at z12 was wider than the bus line it sat on and the markers hid the
+  network; a dot never wider than its line below z14 lets the lines read. Only the drawn dot shrank:
+  the tap box (`TAP_TOLERANCE_DP`, 20 dp) is the same, so a stop is as easy to tap.
 - **Positions are ours, not the official list's**: markers are on our lines, near the GTFS quays; a
   few dots end up 60-150 m along the line from the official position.
 

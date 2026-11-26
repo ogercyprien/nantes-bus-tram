@@ -1,5 +1,44 @@
 package com.bustramnantes.app.presentation.stop
 
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.Flag
+import androidx.compose.material.icons.filled.TripOrigin
+import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.unit.sp
+import com.bustramnantes.app.domain.model.Departure
+import com.bustramnantes.app.domain.util.LineDisplayOrder
+import com.bustramnantes.app.presentation.common.components.AppModalBottomSheet
+import com.bustramnantes.app.presentation.common.components.DisruptionAmber
+import com.bustramnantes.app.presentation.common.components.LineBadgeStrip
+import com.bustramnantes.app.presentation.common.components.LiveDot
+import com.bustramnantes.app.presentation.common.components.NextDepartureBlock
+import com.bustramnantes.app.presentation.common.components.NextDepartureSize
+import com.bustramnantes.app.presentation.common.components.ShortRunLabel
+import com.bustramnantes.app.presentation.common.theme.extendedColors
+import com.bustramnantes.app.presentation.common.theme.tabular
+import com.bustramnantes.app.presentation.common.utils.NANTES_TIME_ZONE
+import com.bustramnantes.app.presentation.common.utils.PHANTOM_DEPARTURE_LABEL
+import com.bustramnantes.app.presentation.common.utils.describeDepartureSummary
+import com.bustramnantes.app.presentation.common.utils.destinationLabel
+import com.bustramnantes.app.presentation.common.utils.summarizeDepartures
+import kotlin.math.roundToLong
+import kotlinx.datetime.Clock
 import com.bustramnantes.app.domain.util.DepartureGroup
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -245,28 +284,39 @@ private fun StopDetailSheetContent(
     showMapAction: Boolean,
     modifier: Modifier = Modifier,
 ) {
+    var disruptionsListOpen by rememberSaveable { mutableStateOf(false) }
+    var expanded by rememberSaveable { mutableStateOf(setOf<String>()) }
     LazyColumn(
         modifier = modifier.fillMaxWidth(),
-        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 0.dp, bottom = 16.dp),
     ) {
-        item { StopDetailHeader(uiState) }
-
-        // Actions come right after the header (no map thumbnail): favourite + plan from/to here.
-        item {
-            Spacer(Modifier.height(16.dp))
-            StopDetailActionsRow(uiState = uiState, showMapAction = showMapAction, onEvent = onEvent)
-            HorizontalDivider(Modifier.padding(top = 16.dp))
+        item(key = "header") { StopDetailHeader(uiState, showMapAction, onEvent) }
+        item(key = "actions") {
+            Spacer(Modifier.height(12.dp))
+            StopDetailActionsRow(onEvent = onEvent)
         }
-
-        // Disruption notices: those about this very stop first (moved/closed stop, diversion), then
-        // those about one of its lines as a whole.
-        if (!uiState.disruptions.isEmpty) {
-            item { DisruptionsSection(uiState, onEvent) }
+        disruptionLine(uiState.disruptions)?.let { line ->
+            item(key = "disruptions") {
+                Spacer(Modifier.height(12.dp))
+                StopDisruptionLine(
+                    line = line,
+                    lines = line.all.flatMap { it.lineIds }.distinct().mapNotNull(uiState.linesById::get),
+                    onClick = {
+                        if (line.all.size == 1) onEvent(StopDetailEvent.DisruptionClicked(line.first)) else disruptionsListOpen = true
+                    },
+                )
+            }
         }
 
         if (uiState.showDeparturesSection) {
             // On the map ("Voir sur la carte" hidden), each direction can show where it boards.
-            departuresSection(uiState, onEvent, locateOnMap = !showMapAction && uiState.stop != null)
+            departuresSection(
+                uiState = uiState,
+                onEvent = onEvent,
+                locateOnMap = !showMapAction && uiState.stop != null,
+                expanded = expanded,
+                onToggle = { key -> expanded = if (key in expanded) expanded - key else expanded + key },
+            )
         } else {
             item {
                 Text(
@@ -278,198 +328,208 @@ private fun StopDetailSheetContent(
             }
         }
     }
+
+    if (disruptionsListOpen) {
+        StopDisruptionsSheet(uiState = uiState, onEvent = onEvent, onDismiss = { disruptionsListOpen = false })
+    }
 }
 
+/**
+ * Stop name (24 sp, two lines at most), the focused side of a split stop as a subtitle
+ * ([focusSubtitle]), the badges; at the top right the star disc (outline: "Mettre en favori";
+ * filled: favourites exist, opens their list) and, off the map, the map disc ("Voir sur la carte").
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun StopDetailHeader(uiState: StopDetailUiState) {
-    Column {
-        // A stop split by direction (Toutes Joies), opened from one of its markers on the map:
-        // "(direction …)" of that side, smaller and grey like the direction under a favorite's stop name.
-        val direction = uiState.focusedDirectionLabel
-        val directionStyle = MaterialTheme.typography.titleSmall.toSpanStyle()
-            .copy(color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(
-            text = if (direction == null) {
-                AnnotatedString(uiState.displayName)
-            } else {
-                buildAnnotatedString {
-                    append(uiState.displayName)
-                    withStyle(directionStyle) { append(" (direction $direction)") }
-                }
-            },
-            style = MaterialTheme.typography.headlineSmall,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-        )
-        // Lines serving this stop, shown as colored badges (offline, from the local network).
-        if (uiState.stopLines.isNotEmpty()) {
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-                modifier = Modifier.padding(top = 6.dp),
-            ) {
-                uiState.stopLines.forEach { line ->
-                    LineBadgeWithAlert(
-                        line = line,
-                        hasDisruption = line.id in uiState.disruptedLineIds,
-                        size = LineBadgeSize.Small,
-                    )
+private fun StopDetailHeader(uiState: StopDetailUiState, showMapAction: Boolean, onEvent: (StopDetailEvent) -> Unit) {
+    Row(verticalAlignment = Alignment.Top) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = uiState.displayName,
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.Bold,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            focusSubtitle(uiState.focusedDirectionNames)?.let { subtitle ->
+                Text(text = subtitle, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if (uiState.stopLines.isNotEmpty()) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.padding(top = 8.dp),
+                ) {
+                    uiState.stopLines.sortedWith(LineDisplayOrder).forEach { line ->
+                        LineBadgeWithAlert(line = line, hasDisruption = line.id in uiState.disruptedLineIds, size = LineBadgeSize.Small)
+                    }
                 }
             }
+            if (uiState.stopNotFound) {
+                Text(
+                    text = "Arrêt introuvable",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
+            }
         }
-        if (uiState.stopNotFound) {
-            Text(
-                text = "Arrêt introuvable",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.error,
-                modifier = Modifier.padding(top = 4.dp),
+        if (uiState.stop != null) {
+            Spacer(Modifier.width(8.dp))
+            HeaderDisc(
+                icon = if (uiState.hasAnyFavorite) Icons.Filled.Star else Icons.Outlined.StarBorder,
+                tint = if (uiState.hasAnyFavorite) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                description = if (uiState.hasAnyFavorite) "Favoris à cet arrêt (${uiState.favoritesForStop.size})" else "Mettre en favori",
+                onClick = { onEvent(StopDetailEvent.FavoriteActionClicked) },
             )
+            if (showMapAction) {
+                Spacer(Modifier.width(8.dp))
+                HeaderDisc(
+                    icon = Icons.Filled.Map,
+                    tint = MaterialTheme.colorScheme.onSurface,
+                    description = "Voir sur la carte",
+                    onClick = { onEvent(StopDetailEvent.ShowOnMapClicked) },
+                )
+            }
         }
     }
 }
 
+/** A 44 dp neutral disc icon button of the header. */
 @Composable
-private fun DisruptionsSection(uiState: StopDetailUiState, onEvent: (StopDetailEvent) -> Unit) {
-    val linesOf: (Disruption) -> List<Line> = { d -> d.lineIds.mapNotNull(uiState.linesById::get) }
-    val open: (Disruption) -> Unit = { onEvent(StopDetailEvent.DisruptionClicked(it)) }
-    Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        DisruptionBox(
-            disruptions = uiState.disruptions.atStop,
-            linesOf = linesOf,
-            onOpen = open,
-            header = "À cet arrêt",
-        )
-        DisruptionBox(
-            disruptions = uiState.disruptions.onLines,
-            linesOf = linesOf,
-            onOpen = open,
-            header = "Sur les lignes de cet arrêt",
-        )
-    }
-}
-
-@Composable
-private fun StopDetailActionsRow(
-    uiState: StopDetailUiState,
-    showMapAction: Boolean,
-    onEvent: (StopDetailEvent) -> Unit,
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceEvenly,
+private fun HeaderDisc(icon: ImageVector, tint: Color, description: String, onClick: () -> Unit) {
+    IconButton(
+        onClick = onClick,
+        modifier = Modifier
+            .size(44.dp)
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh, CircleShape),
     ) {
-        StopDetailActionButton(
-            icon = if (uiState.hasAnyFavorite) Icons.Filled.Star else Icons.Outlined.StarBorder,
-            label = if (uiState.hasAnyFavorite) "Favoris (${uiState.favoritesForStop.size})" else "Mettre en favori",
-            description = if (uiState.hasAnyFavorite) {
-                "Gérer les favoris à cet arrêt ou en ajouter un"
-            } else {
-                "Mettre en favori"
-            },
-            onClick = { onEvent(StopDetailEvent.FavoriteActionClicked) },
-        )
-        StopDetailActionButton(
-            icon = Icons.Filled.NorthEast,
-            label = "Départ d'ici",
-            description = "Planifier un itinéraire au départ de cet arrêt",
-            onClick = { onEvent(StopDetailEvent.PlanFromHereClicked) },
-        )
-        StopDetailActionButton(
-            icon = Icons.Filled.SouthWest,
-            label = "Arrivée ici",
-            description = "Planifier un itinéraire à destination de cet arrêt",
-            onClick = { onEvent(StopDetailEvent.PlanToHereClicked) },
-        )
-        // Only outside the Map itself, and only for a real stop (an address has no map marker).
-        if (showMapAction && uiState.stop != null) {
-            StopDetailActionButton(
-                icon = Icons.Filled.Map,
-                label = "Voir sur la carte",
-                description = "Voir cet arrêt sur la carte",
-                onClick = { onEvent(StopDetailEvent.ShowOnMapClicked) },
-            )
-        }
+        Icon(icon, contentDescription = description, tint = tint)
     }
 }
 
+/** "Partir d'ici" and "Y aller", two labelled tonal buttons side by side. */
 @Composable
-private fun StopDetailActionButton(
-    icon: ImageVector,
-    label: String,
-    description: String,
-    onClick: () -> Unit,
-) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        IconButton(
-            onClick = onClick,
-            modifier = Modifier
-                .size(48.dp)
-                .semantics { contentDescription = description },
+private fun StopDetailActionsRow(onEvent: (StopDetailEvent) -> Unit) {
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+        FilledTonalButton(
+            onClick = { onEvent(StopDetailEvent.PlanFromHereClicked) },
+            modifier = Modifier.weight(1f).height(44.dp),
         ) {
-            Icon(imageVector = icon, contentDescription = null)
+            Icon(Icons.Filled.TripOrigin, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text("Partir d'ici", fontWeight = FontWeight.Bold)
         }
-        Text(text = label, style = MaterialTheme.typography.labelSmall)
+        FilledTonalButton(
+            onClick = { onEvent(StopDetailEvent.PlanToHereClicked) },
+            modifier = Modifier.weight(1f).height(44.dp),
+        ) {
+            Icon(Icons.Filled.Flag, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text("Y aller", fontWeight = FontWeight.Bold)
+        }
     }
 }
 
-/** [locateOnMap]: each block gets an "Où monter" button showing its quay on the map (Plan tab only). */
+/** One 44 dp warning row: the lines concerned, the most relevant notice, "et 2 autres". */
+@Composable
+private fun StopDisruptionLine(line: DisruptionLine, lines: List<Line>, onClick: () -> Unit) {
+    val colors = MaterialTheme.extendedColors
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(12.dp),
+        color = colors.warningContainer,
+        contentColor = colors.onWarningContainer,
+        modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
+            Icon(Icons.Filled.Warning, contentDescription = null, tint = DisruptionAmber, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            if (lines.isNotEmpty()) {
+                LineBadgeStrip(lines = lines, modifier = Modifier.widthIn(max = 64.dp))
+                Spacer(Modifier.width(8.dp))
+            }
+            Text(
+                text = line.first.title,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+            line.othersText?.let {
+                Text(it, fontSize = 13.sp, maxLines = 1, modifier = Modifier.padding(start = 6.dp))
+            }
+        }
+    }
+}
+
+/** Several notices: a sheet listing them under "À cet arrêt" and "Sur les lignes de cet arrêt". */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun StopDisruptionsSheet(uiState: StopDetailUiState, onEvent: (StopDetailEvent) -> Unit, onDismiss: () -> Unit) {
+    val linesOf: (Disruption) -> List<Line> = { d -> d.lineIds.mapNotNull(uiState.linesById::get) }
+    val open: (Disruption) -> Unit = { onDismiss(); onEvent(StopDetailEvent.DisruptionClicked(it)) }
+    AppModalBottomSheet(onDismiss = onDismiss, title = "Perturbations") {
+        Column(
+            modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 16.dp).verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            DisruptionBox(disruptions = uiState.disruptions.atStop, linesOf = linesOf, onOpen = open, header = "À cet arrêt")
+            DisruptionBox(disruptions = uiState.disruptions.onLines, linesOf = linesOf, onOpen = open, header = "Sur les lignes de cet arrêt")
+        }
+    }
+}
+
+/** [locateOnMap]: an expanded row offers "Où monter", showing its quay on the map (Plan tab only). */
 private fun LazyListScope.departuresSection(
     uiState: StopDetailUiState,
     onEvent: (StopDetailEvent) -> Unit,
-    locateOnMap: Boolean = false,
+    locateOnMap: Boolean,
+    expanded: Set<String>,
+    onToggle: (String) -> Unit,
 ) {
-    item {
+    item(key = "board_header") {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(top = 16.dp, bottom = 8.dp),
+                .padding(top = 16.dp, bottom = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Text(text = "Prochains départs", style = MaterialTheme.typography.titleMedium)
+            Text(text = "Prochains départs", fontSize = 16.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
             uiState.realtimeStatus?.let { RealtimeStatusLabel(it) }
         }
     }
 
-    // A connectivity/other error shows a banner + retry ABOVE the blocks; the line/direction blocks
-    // stay visible below (they come from the local cache) so the user still sees what serves the stop.
+    // A connectivity/other error shows a banner + retry ABOVE the rows; the rows stay visible below
+    // (they come from the local network) so the user still sees what serves the stop.
     if (uiState.departuresErrorMessage != null) {
         item { DeparturesErrorBanner(message = uiState.departuresErrorMessage, onEvent = onEvent) }
     }
 
     when {
-        // Blocks are known (from cache/online) - render them, each showing a spinner while the times
-        // load, then filling all at once.
-        // The map's focus (a stop split by direction) puts the tapped side's blocks first.
+        // The map's focus (a stop split by direction) puts the tapped side's rows first.
         uiState.departureGroups.isNotEmpty() -> items(
             if (uiState.focusedDirections.isEmpty()) uiState.departureGroups else uiState.departureGroups.sortedByDescending(uiState::isFocused),
             key = { it.groupKey },
         ) { group ->
-            // The theoretical-timetable button needs a loaded stop and a numeric direction code
-            // (→ 1-based directionId). Hide it otherwise.
+            // The theoretical-timetable button needs a loaded stop and a numeric direction code.
             val canOpenTimetable = uiState.stop != null && group.direction.code.toIntOrNull() != null
-            DepartureGroupRow(
+            StopDirectionRow(
                 group = group,
                 isFocused = uiState.isFocused(group),
+                isExpanded = group.groupKey in expanded,
+                isFavorite = isCoveredByFavorite(group, uiState.favoritesForStop),
                 isLoadingTimes = uiState.isLoadingDepartures,
                 hasError = uiState.departuresErrorMessage != null,
                 hasDisruption = group.lineId in uiState.disruptedLineIds,
-                onTimetableClick = if (canOpenTimetable) {
-                    { onEvent(StopDetailEvent.TimetableClicked(group)) }
-                } else {
-                    null
-                },
-                onLocateClick = if (locateOnMap) {
-                    { onEvent(StopDetailEvent.LocateDirectionClicked(group)) }
-                } else {
-                    null
-                },
+                onToggle = { onToggle(group.groupKey) },
+                onTimetableClick = if (canOpenTimetable) ({ onEvent(StopDetailEvent.TimetableClicked(group)) }) else null,
+                onLocateClick = if (locateOnMap) ({ onEvent(StopDetailEvent.LocateDirectionClicked(group)) }) else null,
             )
-            HorizontalDivider(Modifier.padding(vertical = 8.dp))
         }
 
-        // No blocks known yet and still loading (e.g. cold cache) - a single spinner.
+        // No rows known yet and still loading (e.g. cold cache) - a single spinner.
         uiState.isLoadingDepartures -> item {
             Row(
                 modifier = Modifier
@@ -481,7 +541,7 @@ private fun LazyListScope.departuresSection(
             }
         }
 
-        // No blocks, done loading, no error -> genuinely nothing serves this stop right now.
+        // No rows, done loading, no error -> genuinely nothing serves this stop right now.
         uiState.departuresErrorMessage == null -> item {
             Text(
                 text = END_OF_SERVICE_LABEL,
@@ -494,14 +554,13 @@ private fun LazyListScope.departuresSection(
 }
 
 /**
- * Where the board's times come from, in a few words, with a small spinner while real-time data is
- * on its way (the shared SIRI slot can be up to 30 s away; a network prefetch usually makes it
- * instant).
+ * Where the board's times come from, in a few words, with the live dot when they are live and a
+ * small spinner while real-time data is on its way (the shared SIRI slot can be up to 30 s away).
  */
 @Composable
 private fun RealtimeStatusLabel(status: RealtimeStatus) {
     val (text, spinning) = when (status) {
-        is RealtimeStatus.Live -> "Temps réel · mis à jour à ${formatClockTime(status.fetchedAtMs)}" to false
+        is RealtimeStatus.Live -> "Temps réel · ${formatClockTime(status.fetchedAtMs)}" to false
         is RealtimeStatus.Cached ->
             "Temps réel de ${formatClockTime(status.fetchedAtMs)}" + (if (status.refreshing) " · actualisation…" else "") to status.refreshing
         RealtimeStatus.Fetching -> "Récupération du temps réel…" to true
@@ -509,6 +568,10 @@ private fun RealtimeStatusLabel(status: RealtimeStatus) {
         RealtimeStatus.TimetableOnly -> "Horaires théoriques" to false
     }
     Row(verticalAlignment = Alignment.CenterVertically) {
+        if (status is RealtimeStatus.Live) {
+            LiveDot()
+            Spacer(Modifier.width(8.dp))
+        }
         if (spinning) {
             CircularProgressIndicator(
                 modifier = Modifier.padding(end = 6.dp).size(12.dp),
@@ -516,11 +579,7 @@ private fun RealtimeStatusLabel(status: RealtimeStatus) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        Text(
-            text = text,
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        Text(text = text, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -554,25 +613,46 @@ private fun DeparturesErrorBanner(message: String, onEvent: (StopDetailEvent) ->
     }
 }
 
+/**
+ * One line + direction of the board in one 58 dp row: badge, the direction (a star when a favourite
+ * follows it), the next departure large and "puis 16, 27 min", a chevron. Tapped, it expands in
+ * place: the line's long name, the next departures as "17:43 · 5 min" lines, and "Où monter" (Plan
+ * tab) / "Horaires". Focused rows (the tapped side of a split stop) sit on primaryContainer.
+ */
 @Composable
-private fun DepartureGroupRow(
+internal fun StopDirectionRow(
     group: DepartureGroup,
     isFocused: Boolean,
+    isExpanded: Boolean,
+    isFavorite: Boolean,
     isLoadingTimes: Boolean,
     hasError: Boolean,
+    hasDisruption: Boolean,
+    onToggle: () -> Unit,
     onTimetableClick: (() -> Unit)?,
-    hasDisruption: Boolean = false,
-    onLocateClick: (() -> Unit)? = null,
+    onLocateClick: (() -> Unit)?,
+    now: kotlinx.datetime.Instant = Clock.System.now(),
 ) {
-    val background = if (isFocused) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface
+    val summary = summarizeDepartures(group.departures, now, directionName = group.direction.name)
+    val background = if (isFocused) MaterialTheme.colorScheme.primaryContainer else Color.Transparent
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(8.dp))
-            .background(background)
-            .padding(6.dp),
+            .clip(RoundedCornerShape(12.dp))
+            .background(background),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 58.dp)
+                .clickable(onClick = onToggle)
+                .semantics(mergeDescendants = true) {
+                    contentDescription = describeDepartureSummary(summary, group.lineNumber, group.direction.name) +
+                        if (isFavorite) ", en favori" else ""
+                }
+                .padding(horizontal = 4.dp, vertical = 6.dp),
+        ) {
             LineBadgeWithAlert(
                 shortName = group.lineNumber,
                 backgroundColorHex = group.lineColor,
@@ -581,72 +661,101 @@ private fun DepartureGroupRow(
                 hasDisruption = hasDisruption,
                 size = LineBadgeSize.Medium,
             )
-            Column(modifier = Modifier.padding(start = 10.dp).weight(1f)) {
-                // The direction leads: both blocks of a line share its name, so the name is the
-                // subtitle and "Direction …" is what tells the blocks apart.
-                Text(text = "Direction ${group.direction.name}", style = MaterialTheme.typography.bodyLarge)
-                if (group.lineName.isNotBlank()) {
+            Column(modifier = Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        text = group.lineName,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        text = group.direction.name,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
                     )
+                    if (isFavorite) {
+                        Icon(
+                            Icons.Filled.Star,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(start = 4.dp).size(16.dp),
+                        )
+                    }
                 }
+                summary.nextShortRun?.let { ShortRunLabel(it) }
             }
-            if (onLocateClick != null) {
-                IconButton(
-                    onClick = onLocateClick,
-                    modifier = Modifier.semantics { contentDescription = "Où monter : voir l'arrêt sur la carte" },
-                ) {
-                    Icon(imageVector = Icons.Outlined.LocationOn, contentDescription = null)
-                }
-            }
-            if (onTimetableClick != null) {
-                IconButton(
-                    onClick = onTimetableClick,
-                    modifier = Modifier.semantics { contentDescription = "Horaires théoriques" },
-                ) {
-                    Icon(imageVector = Icons.Outlined.Schedule, contentDescription = null)
-                }
-            }
-        }
-        Column(modifier = Modifier.padding(start = 38.dp, top = 6.dp)) {
             when {
-                // Show any known times first, so a manual retry / background refresh never hides
-                // already-visible departures behind a spinner.
-                // The block names the direction: only short runs get a "→ …" label.
-                group.departures.isNotEmpty() -> group.departures.forEach { departure ->
-                    DepartureRow(
-                        departure = departure,
-                        fixedDirectionName = group.direction.name,
-                        modifier = Modifier.padding(vertical = 2.dp),
-                    )
+                group.departures.isNotEmpty() -> NextDepartureBlock(summary = summary, size = NextDepartureSize.Medium)
+                isLoadingTimes -> CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                hasError -> Text("Horaires indisponibles", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                else -> Text(END_OF_SERVICE_LABEL, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Icon(
+                if (isExpanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = 4.dp).size(20.dp),
+            )
+        }
+        if (isExpanded) {
+            Column(modifier = Modifier.padding(start = 46.dp, end = 8.dp, bottom = 8.dp)) {
+                if (group.lineName.isNotBlank()) {
+                    Text(group.lineName, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-
-                // Line/direction known from cache, no times yet -> per-block spinner.
-                isLoadingTimes -> CircularProgressIndicator(
-                    modifier = Modifier
-                        .padding(vertical = 4.dp)
-                        .size(18.dp),
-                    strokeWidth = 2.dp,
-                )
-
-                // Times couldn't be fetched (e.g. offline) and we have none cached for this block.
-                hasError -> Text(
-                    text = "Horaires indisponibles",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(vertical = 2.dp),
-                )
-
-                // Loaded successfully with no upcoming departure -> end of service.
-                else -> Text(
-                    text = END_OF_SERVICE_LABEL,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(vertical = 2.dp),
-                )
+                group.departures.forEach { departure -> DepartureLine(departure, group.direction.name, now) }
+                Row {
+                    if (onLocateClick != null) {
+                        TextButton(onClick = onLocateClick) {
+                            Icon(Icons.Outlined.LocationOn, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Où monter")
+                        }
+                    }
+                    if (onTimetableClick != null) {
+                        TextButton(onClick = onTimetableClick) {
+                            Icon(Icons.Outlined.Schedule, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Horaires")
+                        }
+                    }
+                }
             }
         }
     }
+}
+
+/** "17:43 · 5 min" (real time in primary, a suspected phantom struck through and said), and a short run's end. */
+@Composable
+private fun DepartureLine(departure: Departure, directionName: String, now: kotlinx.datetime.Instant) {
+    val clock = formatHourMinute(departure.nextDepartedTime)
+    val minutes = ((departure.nextDepartedTime - now).inWholeSeconds / 60.0).roundToLong().coerceAtLeast(0)
+    val phantom = departure.isSuspectedPhantom
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.heightIn(min = 28.dp)) {
+        Text(
+            text = if (minutes <= 60) "$clock · $minutes min" else clock,
+            style = MaterialTheme.typography.bodyMedium.tabular(),
+            fontWeight = if (departure.isRealtime && !phantom) FontWeight.Bold else FontWeight.Normal,
+            color = when {
+                phantom -> MaterialTheme.colorScheme.outline
+                departure.isRealtime -> MaterialTheme.colorScheme.primary
+                else -> MaterialTheme.colorScheme.onSurface
+            },
+            textDecoration = if (phantom) TextDecoration.LineThrough else null,
+        )
+        if (phantom) {
+            Text(
+                " · $PHANTOM_DEPARTURE_LABEL",
+                fontSize = 13.sp,
+                fontStyle = FontStyle.Italic,
+                color = MaterialTheme.colorScheme.outline,
+            )
+        }
+        departure.destinationLabel(directionName)?.let {
+            Spacer(Modifier.width(8.dp))
+            ShortRunLabel(it)
+        }
+    }
+}
+
+private fun formatHourMinute(instant: kotlinx.datetime.Instant): String {
+    val local = instant.toLocalDateTime(NANTES_TIME_ZONE)
+    return "${local.hour.toString().padStart(2, '0')}:${local.minute.toString().padStart(2, '0')}"
 }

@@ -81,4 +81,28 @@ class MapBubblesTest {
         assertNotEquals(bubbles[0].key, bubbles[1].key)
         assertEquals("stop", bubbles[1].stopId)
     }
+
+    @Test
+    fun `a tapped compact bubble focuses its quay, and a focused bubble is drawn full`() {
+        val a = quay(47.2002, -1.55, line("C2", "0", "Le Cardo"))
+        val b = quay(47.2000, -1.55, line("C2", "1", "Gare Sud"), line("12", "0", "Jules Verne"))
+        // MapScreen's tap on a bubble selects the stop again with that bubble's own directions.
+        val tapped = MapBubbles.forQuays(listOf(a, b), emptySet(), "stop")[1]
+        val after = MapBubbles.forQuays(listOf(a, b), tapped.lineDirections, "stop")
+        // Emphasised bubbles go to the layer that always draws the full icon.
+        assertTrue(after[1].emphasised)
+        assertFalse(after[0].emphasised)
+    }
+
+    @Test
+    fun `the camera keeps room for the bubbles on each side`() {
+        val base = intArrayOf(10, 100, 10, 400)
+        val sized = listOf(
+            Triple(BubbleSide.ABOVE, 200, 80),
+            Triple(BubbleSide.ABOVE, 150, 120),
+            Triple(BubbleSide.LEFT, 180, 60),
+        )
+        assertEquals(listOf(10 + 180 + 16, 100 + 120 + 16, 10, 400), MapBubbles.paddingFor(sized, base, 16).toList())
+        assertEquals(base.toList(), MapBubbles.paddingFor(emptyList(), base, 16).toList())
+    }
 }

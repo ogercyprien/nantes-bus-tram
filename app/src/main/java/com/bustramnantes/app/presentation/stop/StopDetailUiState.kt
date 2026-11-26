@@ -88,6 +88,12 @@ data class StopDetailUiState(
             .takeIf { it.isNotEmpty() }
             ?.joinToString(" / ")
 
+    /** The direction names of [focusedDirections], for the header's "Côté …" ([focusSubtitle]). */
+    val focusedDirectionNames: List<String>
+        get() = departureGroups
+            .filter { LineDirection(it.lineId, it.direction.code) in focusedDirections }
+            .map { it.direction.name }
+
     val hasAnyFavorite: Boolean get() = favoritesForStop.isNotEmpty()
 
     val displayLat: Double? get() = stop?.lat ?: addressLat
@@ -142,6 +148,9 @@ sealed interface StopDetailEvent {
 
     /** "Retirer" on a favorite row, or "Retirer ce favori" in the editor. */
     data class RemoveFavoriteClicked(val favorite: Favorite) : StopDetailEvent
+
+    /** "Annuler" on the "Favori ajouté" snackbar: removes [favorite] again, silently. */
+    data class UndoAddFavoriteClicked(val favorite: Favorite) : StopDetailEvent
 
     /** "Annuler" on the "Favori retiré" snackbar: puts [favorite] back as it was. */
     data class UndoRemoveFavoriteClicked(val favorite: Favorite) : StopDetailEvent

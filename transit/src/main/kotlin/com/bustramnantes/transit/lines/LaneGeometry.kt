@@ -37,11 +37,14 @@ class LaneGeometry private constructor(val pieces: List<Piece>, val dashes: List
     class Dash(val stopId: String, val x0: Double, val y0: Double, val x1: Double, val y1: Double, val thicknessDp: Double)
 
     companion object {
-        /** Stop marker radius by zoom (dp), as the Plan tab's stop dots. */
-        val MARKER_RADIUS = listOf(11.0 to 4.0, 14.0 to 7.0, 18.0 to 12.0)
+        /**
+         * Stop marker radius by zoom (dp), as the Plan tab's stop dots: small at city zoom, so a
+         * marker is never wider than the line it sits on below z14 (the tap box is not the dot).
+         */
+        val MARKER_RADIUS = listOf(11.0 to 1.5, 12.5 to 2.5, 14.0 to 5.0, 16.0 to 8.0, 18.0 to 12.0)
 
         /** Stop marker ring width by zoom (dp). */
-        val MARKER_STROKE = listOf(11.0 to 1.5, 18.0 to 3.0)
+        val MARKER_STROKE = listOf(11.0 to 0.75, 14.0 to 1.5, 18.0 to 3.0)
 
         /** Samples per junction curve: smooth at any zoom the layouts are drawn at. */
         private const val CURVE_POINTS = 10

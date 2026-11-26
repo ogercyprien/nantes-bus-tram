@@ -38,6 +38,7 @@ import com.bustramnantes.app.presentation.common.components.TimePill
 import com.bustramnantes.app.presentation.common.components.ToggleChip
 import com.bustramnantes.app.presentation.common.theme.BusEtTramTheme
 import com.bustramnantes.app.presentation.home.EditModeList
+import com.bustramnantes.app.presentation.stop.StopDetailSheetInner
 import com.bustramnantes.app.presentation.itinerary.ItineraryEndpointsUiState
 import com.bustramnantes.app.presentation.itinerary.ItinerarySort
 import com.bustramnantes.app.presentation.itinerary.JourneyDetailHeader
@@ -236,6 +237,17 @@ class ScreenshotTest {
             JourneyDetailHeader(journey, onCalendar = {}, onShare = {})
             androidx.compose.foundation.layout.Spacer(Modifier.padding(top = 16.dp))
             JourneyTimelineView(nodes = journeyTimeline(journey, "Ma position", "12 avenue Camus"), actions = TimelineActions(onStopClick = {}))
+        }
+    }
+
+    @Test
+    fun arret() = screenshot("arret") {
+        androidx.compose.material3.Surface(
+            color = MaterialTheme.colorScheme.surfaceContainerLowest,
+            shape = androidx.compose.foundation.shape.RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
+            modifier = Modifier.weight(1f),
+        ) {
+            StopDetailSheetInner(uiState = ArretScreenshots.state, onEvent = {}, showMapAction = true, modifier = Modifier.padding(top = 16.dp))
         }
     }
 
