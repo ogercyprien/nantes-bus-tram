@@ -656,3 +656,15 @@ evening peak was re-run with the same method (below).
   one IP was tested.
 - (Answered 2026-10-12, §9: `direction_id` = MaaS code on 158/159 directions; `A`/`R` = 0/1.)
 - MaaS disruptions response shape (never captured).
+
+### Disruption kinds (incident / works), measured
+
+The Perturbations screen draws incidents (cards) and works / diversions (compact rows) apart
+(`Disruption.kind`, `DisruptionKindTest`). On the Okina fixture `transit/src/test/resources/okina/
+alerts.pb` (31 notices after `ServiceAlerts.clean`): the GTFS-RT `cause` is 1 (unknown) on 26 of
+them, 10 (construction) on 2 and 5 (demonstration) on 3, so the cause alone can't split them; short
+works exist ("Travaux de nuit …" 29 h, "Travaux rue Gambetta" 43 h, "… St-Jean de Boiseau" 18 h).
+Rule: works = cause construction, or a title starting with "travaux", "déviation" or "report de
+l'arrêt", or a period over 48 h. Split: 6 incidents (a trail, three demonstrations, two "circulation
+difficile" of 2 h and 15 h), 25 works - as a reader would sort them.
+

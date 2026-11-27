@@ -167,7 +167,10 @@ timetable. Real time = SIRI + GTFS-RT only. Since 2026-11 not even the plan-app 
   (`LineBadgeWithAlert`), one-line notice on favorite cards ("… et 2 autres"), Accueil's banner "2 perturbations sur vos
   lignes" (distinct notices of the favourites only, `favoritesDisruptions`; never the network's count)
   and its "Perturbations du réseau" link →
-  `DisruptionsScreen` (En cours / À venir, line chips), warnings on journey cards and leg cards.
+  `DisruptionsScreen` (`scope=mine|all`: "Mes lignes · n" = `forFavorites`, the banner's notices /
+  "Tout le réseau · n" / "Par ligne" chips; "En ce moment" incident cards, "Travaux et déviations"
+  compact rows, "À venir"; `Disruption.kind`, calibrated in SOURCES.md), warnings on journey cards
+  and leg cards. A notice opens in a sheet (`DisruptionSheet`).
   SIRI SX is deliberately unused (same content, would spend the SIRI budget).
 
 ### Itineraries (`LocalItineraryRepository`, RAPTOR in `:transit`)
@@ -604,7 +607,7 @@ Tests (`:transit`): `GtfsConverterTest`, `RaptorTest`, `RealtimeTest`,
 `RealNetworkBenchmarkTest` (seed network), `RideShapesTest`, `LineMapRegressionTest`, `LineMapFormatTest`
 (opt-in renderer: `LineMapComparisonTest`). Tests (`:app`): `NetworkIndexTest`, `FavoriteRekeyerTest`,
 `StopMergeTest`, `RealtimeGatewayTest`, `RequestBudgetTest`, `LocalItineraryRepositoryTest`,
-`JourneyPhantomCheckTest`, `JourneyWalkTrimmingTest`, `DepartureGroupingTest`, `PhantomDeparturesTest`, `HomeFormattingTest`, `FavoriteGroupsTest`, `SearchStopsUseCaseTest`, `SearchSectionsTest`, `HighlightRangesTest`, `SplitAddressLabelTest`, `ItineraryFormViewModelTest`, `ResultsLabelsTest`, `JourneyTimelineTest`, `StopSheetModelTest`, `RecentTripRepositoryTest`, `ShortFrenchDateTest`, `RouteEncodingTest`,
+`JourneyPhantomCheckTest`, `JourneyWalkTrimmingTest`, `DepartureGroupingTest`, `PhantomDeparturesTest`, `HomeFormattingTest`, `FavoriteGroupsTest`, `SearchStopsUseCaseTest`, `SearchSectionsTest`, `HighlightRangesTest`, `SplitAddressLabelTest`, `ItineraryFormViewModelTest`, `ResultsLabelsTest`, `JourneyTimelineTest`, `StopSheetModelTest`, `DisruptionKindTest`, `DisruptionsScopesTest`, `RecentTripRepositoryTest`, `ShortFrenchDateTest`, `RouteEncodingTest`,
 `LiveApiShapeDecodingTest`, `ErrorMessagesTest`, `ItineraryTimeShiftTest`,
 `JourneyShareTextTest`, `TimetableHourBlocksTest`, `StopDetailFavoritesTest`, `GtfsRtDisruptionRepositoryTest`,
 `DisruptionRelevanceTest`, `StreetWalkPlanningTest`, `JourneyMapModelTest` (+ `JourneyBubblesTest`), `OptionLanesTest`, `LineMapLayersTest`,

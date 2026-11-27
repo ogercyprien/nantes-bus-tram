@@ -56,9 +56,7 @@ fun AppNavGraph(
                 onNavigateToSettings = {
                     navController.navigate(Screen.Settings.route)
                 },
-                onNavigateToDisruptions = {
-                    navController.navigate(Screen.Disruptions.route)
-                },
+                onNavigateToDisruptions = { mine -> navController.navigate(Screen.Disruptions.createRoute(mine)) },
             )
         }
 
@@ -128,7 +126,7 @@ fun AppNavGraph(
             MapScreen(navController = navController)
         }
 
-        composable(Screen.Disruptions.route) {
+        composable(Screen.Disruptions.ROUTE_PATTERN, arguments = Screen.Disruptions.arguments) {
             DisruptionsScreen(onNavigateBack = { navController.popBackStack() })
         }
 

@@ -81,4 +81,14 @@ class DisruptionRelevanceTest {
         assertEquals("Jusqu'à 21:30", formatDisruptionWhen(d("x", end = Instant.parse("2026-10-12T19:30:00Z")), now))
         assertEquals("En cours", formatDisruptionWhen(d("y", end = null), now))
     }
+
+    @Test
+    fun `the favourites' notices are the distinct union of each favourite's`() {
+        val onC6 = Favorite("a", FavoriteType.STOP_LINE, bonde, "Bonde", c6, "C6", null, null, null, null, 0, 0)
+        val wholeStop = Favorite("b", FavoriteType.STOP, bonde, "Bonde", null, null, null, null, null, null, 1, 0)
+        val mine = all.forFavorites(listOf(onC6, wholeStop), memberIdsOf = { listOf(bonde) }, servedLineIdsOf = { listOf(c6, l81) }, now = now)
+        assertEquals(mine.map { it.id }.distinct(), mine.map { it.id })
+        assertEquals(setOf("moved", "here", "tomorrow", "works"), mine.map { it.id }.toSet())
+        assertTrue(all.forFavorites(emptyList(), { emptyList() }, { emptyList() }, now).isEmpty())
+    }
 }

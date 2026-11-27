@@ -63,7 +63,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.bustramnantes.app.domain.model.Disruption
 import com.bustramnantes.app.domain.model.Journey
 import com.bustramnantes.app.domain.model.JourneySection
-import com.bustramnantes.app.presentation.common.components.DisruptionDialog
+import com.bustramnantes.app.presentation.common.components.DisruptionSheet
 import com.bustramnantes.app.presentation.common.navigation.ItineraryTimeMode
 import com.bustramnantes.app.presentation.common.navigation.PickedEndpoint
 import com.bustramnantes.app.presentation.common.navigation.SearchPrefillTarget
@@ -252,7 +252,7 @@ fun ItineraryResultsScreen(
     }
 
     disruptionsState.openDisruption?.let { d ->
-        DisruptionDialog(
+        DisruptionSheet(
             disruption = d,
             lines = d.lineIds.mapNotNull(disruptionsState.linesById::get),
             onDismiss = { viewModel.onEvent(ItineraryResultsEvent.DismissDisruption) },

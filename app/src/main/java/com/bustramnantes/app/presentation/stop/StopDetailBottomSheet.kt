@@ -105,7 +105,7 @@ import com.bustramnantes.app.domain.model.Disruption
 import com.bustramnantes.app.domain.model.Line
 import com.bustramnantes.app.presentation.common.components.DepartureRow
 import com.bustramnantes.app.presentation.common.components.DisruptionBox
-import com.bustramnantes.app.presentation.common.components.DisruptionDialog
+import com.bustramnantes.app.presentation.common.components.DisruptionSheet
 import com.bustramnantes.app.presentation.common.components.LineBadgeWithAlert
 import com.bustramnantes.app.presentation.common.components.LineBadge
 import com.bustramnantes.app.presentation.common.components.LineBadgeSize
@@ -227,7 +227,7 @@ fun StopDetailSheetInner(
     StopDetailSheetContent(uiState = uiState, onEvent = onEvent, showMapAction = showMapAction, modifier = modifier)
 
     uiState.openDisruption?.let { disruption ->
-        DisruptionDialog(
+        DisruptionSheet(
             disruption = disruption,
             lines = disruption.lineIds.mapNotNull(uiState.linesById::get),
             onDismiss = { onEvent(StopDetailEvent.DismissDisruption) },

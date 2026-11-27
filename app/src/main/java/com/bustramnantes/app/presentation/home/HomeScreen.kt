@@ -96,7 +96,7 @@ import com.bustramnantes.app.presentation.common.theme.extendedColors
  * @param onNavigateToStopDetail the stop sheet of a favourite (pre-focused on its line/direction,
  * and on its editor for "Modifier") or of a nearby stop.
  * @param onNavigateToSettings the settings button.
- * @param onNavigateToDisruptions the banner and "Perturbations du réseau".
+ * @param onNavigateToDisruptions the banner (`true`: "Mes lignes") and "Perturbations du réseau" (`false`).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -104,7 +104,7 @@ fun HomeScreen(
     onNavigateToSearch: () -> Unit,
     onNavigateToStopDetail: (stopId: String, lineId: String?, direction: String?, editFavoriteId: String?) -> Unit,
     onNavigateToSettings: () -> Unit,
-    onNavigateToDisruptions: () -> Unit,
+    onNavigateToDisruptions: (mine: Boolean) -> Unit,
     modifier: Modifier = Modifier,
     viewModel: HomeViewModel = hiltViewModel(),
 ) {
@@ -192,7 +192,8 @@ fun HomeScreen(
                         nearby = nearbyState,
                         onEvent = viewModel::onEvent,
                         onOpenSettings = onNavigateToSettings,
-                        onOpenDisruptions = onNavigateToDisruptions,
+                        onOpenDisruptions = { onNavigateToDisruptions(true) },
+                        onOpenNetworkDisruptions = { onNavigateToDisruptions(false) },
                         onOpenNearbyStop = { stopId -> onNavigateToStopDetail(stopId, null, null, null) },
                         onAllowLocation = {
                             permissionLauncher.launch(
@@ -219,6 +220,7 @@ fun HomeList(
     onOpenSettings: () -> Unit,
     onOpenDisruptions: () -> Unit,
     onOpenNearbyStop: (stopId: String) -> Unit,
+    onOpenNetworkDisruptions: () -> Unit = onOpenDisruptions,
     onAllowLocation: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -271,7 +273,7 @@ fun HomeList(
         }
         nearbySection(nearby, onOpenNearbyStop, onAllowLocation, onMore = { onEvent(HomeEvent.SearchClicked) })
         item(key = "network_disruptions") {
-            TextButton(onClick = onOpenDisruptions, modifier = Modifier.fillMaxWidth()) {
+            TextButton(onClick = onOpenNetworkDisruptions, modifier = Modifier.fillMaxWidth()) {
                 Text("Perturbations du réseau")
             }
         }

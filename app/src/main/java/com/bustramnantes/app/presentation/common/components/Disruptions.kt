@@ -1,5 +1,6 @@
 package com.bustramnantes.app.presentation.common.components
 
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -182,12 +183,12 @@ fun DisruptionBox(
 }
 
 /**
- * The full notice: title, timing, line badges and the publisher's HTML description (paragraphs,
- * bold, links to diversion maps - links open in the browser).
+ * The full notice in a sheet: title, timing, line badges and the publisher's HTML description
+ * (paragraphs, bold, links to diversion maps - links open in the browser).
  */
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
-fun DisruptionDialog(
+fun DisruptionSheet(
     disruption: Disruption,
     lines: List<Line>,
     onDismiss: () -> Unit,
@@ -201,36 +202,44 @@ fun DisruptionDialog(
         )
     }
     val uriHandler = LocalUriHandler.current
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        icon = { Icon(Icons.Filled.Warning, contentDescription = null, tint = DisruptionAmber) },
-        title = { Text(disruption.title) },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
+    AppModalBottomSheet(onDismiss = onDismiss) {
+        Column(
+            Modifier
+                .padding(horizontal = 16.dp)
+                .padding(bottom = 16.dp)
+                .verticalScroll(rememberScrollState()),
+        ) {
+            Row(verticalAlignment = Alignment.Top) {
+                Icon(Icons.Filled.Warning, contentDescription = null, tint = DisruptionAmber, modifier = Modifier.padding(top = 3.dp))
                 Text(
-                    text = formatDisruptionWhen(disruption, now),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    text = disruption.title,
+                    style = MaterialTheme.typography.titleLarge,
+                    modifier = Modifier.padding(start = 10.dp),
                 )
-                if (lines.isNotEmpty()) {
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                        modifier = Modifier.padding(top = 8.dp),
-                    ) {
-                        lines.forEach { LineBadge(it, size = LineBadgeSize.Small) }
-                    }
-                }
-                if (description.isNotBlank()) {
-                    Text(text = description, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 12.dp))
-                }
-                disruption.url?.let { url ->
-                    TextButton(onClick = { runCatching { uriHandler.openUri(url) } }, modifier = Modifier.padding(top = 8.dp)) {
-                        Text("Plus d'informations")
-                    }
+            }
+            Text(
+                text = formatDisruptionWhen(disruption, now),
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 6.dp),
+            )
+            if (lines.isNotEmpty()) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier.padding(top = 8.dp),
+                ) {
+                    lines.forEach { LineBadge(it, size = LineBadgeSize.Small) }
                 }
             }
-        },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Fermer") } },
-    )
+            if (description.isNotBlank()) {
+                Text(text = description, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 12.dp))
+            }
+            disruption.url?.let { url ->
+                TextButton(onClick = { runCatching { uriHandler.openUri(url) } }, modifier = Modifier.padding(top = 8.dp)) {
+                    Text("Plus d'informations")
+                }
+            }
+        }
+    }
 }

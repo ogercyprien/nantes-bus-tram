@@ -37,6 +37,7 @@ import com.bustramnantes.app.presentation.common.components.SectionHeader
 import com.bustramnantes.app.presentation.common.components.TimePill
 import com.bustramnantes.app.presentation.common.components.ToggleChip
 import com.bustramnantes.app.presentation.common.theme.BusEtTramTheme
+import com.bustramnantes.app.presentation.disruptions.DisruptionsContent
 import com.bustramnantes.app.presentation.home.EditModeList
 import com.bustramnantes.app.presentation.stop.StopDetailSheetInner
 import com.bustramnantes.app.presentation.itinerary.ItineraryEndpointsUiState
@@ -249,6 +250,34 @@ class ScreenshotTest {
         ) {
             StopDetailSheetInner(uiState = ArretScreenshots.state, onEvent = {}, showMapAction = true, modifier = Modifier.padding(top = 16.dp))
         }
+    }
+
+    @Test
+    fun perturbations() = screenshot("perturbations") {
+        val now = kotlinx.datetime.Clock.System.now()
+        fun line(id: String, color: String, mode: com.bustramnantes.app.domain.model.TransportMode = com.bustramnantes.app.domain.model.TransportMode.BUS) =
+            com.bustramnantes.app.domain.model.Line("FR_NAOLIB:Line:$id", id, "", color, "FFFFFF", mode)
+        val lines = listOf(line("C1", "C8102E"), line("C2", "F39200"), line("26", "8DB63C"), line("2", "E2001A", com.bustramnantes.app.domain.model.TransportMode.TRAM), line("23", "A05EB5"))
+        fun d(id: String, title: String, hours: Int, vararg l: String, startIn: Int = -1) = com.bustramnantes.app.domain.model.Disruption(
+            id, title, "", null,
+            listOf(com.bustramnantes.app.domain.model.DisruptionPeriod(now + kotlin.time.Duration.parse("${startIn}h"), now + kotlin.time.Duration.parse("${hours}h"))),
+            l.map { com.bustramnantes.app.domain.model.DisruptionTarget("FR_NAOLIB:Line:$it", null) },
+            com.bustramnantes.app.domain.model.DisruptionCause.OTHER,
+        )
+        val all = listOf(
+            d("a", "Colis suspect secteur Commerce", 2, "C2", "2", "23"),
+            d("b", "Manifestation du jeudi 19 novembre", 30, "C1"),
+            d("c", "Travaux secteur Île de Nantes", 500, "26", "C2"),
+            d("d", "Travaux rue Gambetta", 40, "C1"),
+            d("e", "Report de l'arrêt Bonde", 300, "23"),
+            d("f", "Grève", 40, "C1", "2", startIn = 20),
+        )
+        DisruptionsContent(
+            state = com.bustramnantes.app.presentation.disruptions.DisruptionsViewModel.build(all, lines, emptyList(), null, false, null, null, now)
+                .copy(hasFavorites = true, mineCount = 2),
+            onEvent = {},
+            modifier = Modifier.weight(1f),
+        )
     }
 
     /** Renders [content] on the screen's ground in both themes and saves `<name>-light/dark.png`. */

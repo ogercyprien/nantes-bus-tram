@@ -146,8 +146,24 @@ sealed class Screen(val route: String) {
     /** Pushed from Home's top-right icon. Normal back-stack destination. */
     data object Settings : Screen("settings")
 
-    /** Every disruption notice on the network (Home's "Perturbations" action). */
-    data object Disruptions : Screen("disruptions")
+    /**
+     * The disruption notices: `scope` = "mine" (the favourites' lines: Accueil's banner) or "all"
+     * (the network: "Perturbations du réseau"); none = "mine" when there are favourites.
+     */
+    data object Disruptions : Screen("disruptions?scope={scope}") {
+        const val ROUTE_PATTERN = "disruptions?scope={scope}"
+
+        val arguments: List<NamedNavArgument> = listOf(
+            navArgument("scope") { type = NavType.StringType; nullable = true; defaultValue = null },
+        )
+
+        /** [mine] true = the favourites' lines, false = the whole network, null = the default. */
+        fun createRoute(mine: Boolean? = null): String = when (mine) {
+            null -> "disruptions"
+            true -> "disruptions?scope=mine"
+            false -> "disruptions?scope=all"
+        }
+    }
 
     /**
      * Stop Detail bottom sheet. Registered via the `dialog()` NavGraphBuilder

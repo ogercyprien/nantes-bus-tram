@@ -43,3 +43,22 @@ private fun ddmm(t: LocalDateTime, currentYear: Int): String {
     val base = "${t.dayOfMonth.toString().padStart(2, '0')}/${t.monthNumber.toString().padStart(2, '0')}"
     return if (t.year == currentYear) base else "$base/${t.year}"
 }
+
+/**
+ * Short end of a notice for a compact row: "jusqu'au 20/11" (today: "jusqu'à 21:30"), or null
+ * without an end. Words, not an arrow glyph.
+ * The period in force, else the last one.
+ */
+fun formatDisruptionEndShort(disruption: Disruption, now: Instant, zone: TimeZone = PARIS): String? {
+    val period = disruption.periods.firstOrNull { it.contains(now) } ?: disruption.periods.lastOrNull()
+    val end = period?.end ?: return null
+    val local = end.toLocalDateTime(zone)
+    return if (local.date == now.toLocalDateTime(zone).date) "jusqu'à ${hhmm(local)}" else "jusqu'au ${ddmm(local, now.toLocalDateTime(zone).year)}"
+}
+
+/** Short start of an upcoming notice: "dès le 21/11" (today: "dès 21:30"), or null. */
+fun formatDisruptionStartShort(disruption: Disruption, now: Instant, zone: TimeZone = PARIS): String? {
+    val start = disruption.nextStartAfter(now) ?: return null
+    val local = start.toLocalDateTime(zone)
+    return if (local.date == now.toLocalDateTime(zone).date) "dès ${hhmm(local)}" else "dès le ${ddmm(local, now.toLocalDateTime(zone).year)}"
+}
