@@ -17,6 +17,7 @@ import com.bustramnantes.app.presentation.home.HomeScreen
 import com.bustramnantes.app.presentation.itinerary.ItineraryResultsEvent
 import com.bustramnantes.app.presentation.itinerary.ItineraryResultsScreen
 import com.bustramnantes.app.presentation.itinerary.ItineraryViewModel
+import com.bustramnantes.app.presentation.line.LineDetailSheet
 import com.bustramnantes.app.presentation.map.MapScreen
 import com.bustramnantes.app.presentation.itineraryform.ItineraryFormScreen
 import com.bustramnantes.app.presentation.itineraryform.ItineraryFormViewModel
@@ -119,6 +120,21 @@ fun AppNavGraph(
                     }
                 },
                 onNavigate = navController::navigate,
+                onLineChosen = { lineId -> navController.navigate(Screen.LineDetail.createRoute(lineId)) },
+            )
+        }
+
+        dialog(
+            route = Screen.LineDetail.ROUTE_PATTERN,
+            arguments = Screen.LineDetail.arguments,
+            dialogProperties = DialogProperties(usePlatformDefaultWidth = false),
+        ) {
+            LineDetailSheet(
+                onStopClick = { stopId, lineId, direction ->
+                    navController.popBackStack()
+                    navController.navigate(Screen.StopDetail.createRoute(stopId, lineId, direction))
+                },
+                onDismiss = { navController.popBackStack() },
             )
         }
 

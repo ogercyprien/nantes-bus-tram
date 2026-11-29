@@ -425,7 +425,12 @@ changing a rule, and keep it in step with the code.**
   ≥ 3 chars, 300 ms debounce, 5 under "Tout"; offline: "Recherche d'adresses indisponible hors
   connexion", stops stay). Matched part in bold (`highlightRanges`, accent-insensitive, mapped back to
   the name); addresses on two lines (`splitAddressLabel`: street / "44000 Nantes"). Each row has a
-  tonal "Itinéraire vers ce lieu" button (the form with it as Arrivée).
+  tonal "Itinéraire vers ce lieu" button (the form with it as Arrivée). **Lines** too (chip "Lignes",
+  ≤ 4 under "Tout", `searchLines`: short name prefix first, long names from 3 characters, trams
+  first); a line opens **the line sheet** (`Screen.LineDetail`, `line/{lineId}`, a `dialog` destination
+  like Stop Detail: badge + long name, its notices in force, a chip per direction, the stops of that
+  direction - `NetworkIndex.lineStops`, the pattern with most trips, merged stops - each opening Stop
+  Detail focused on the line and direction).
 - **Pick mode** (`search?pick=DEPART|ARRIVE`, for the itinerary form): placeholder "Départ" /
   "Arrivée", "Ma position" first, no trailing buttons; the chosen place goes back as a
   `PickedEndpoint` (Parcelable) on the Itinerary entry's `SavedStateHandle`
@@ -593,7 +598,7 @@ changing a rule, and keep it in step with the code.**
 ## Feature state (implemented)
 Map with our own drawing of the Naolib lines (side by side, from GTFS + OSM, offline) + line-number labels + stops,
 and the open stop's quays with "where to board" bubbles (also at every boarding/alighting quay on the itinerary maps);
-one-field search (stops and addresses, opened from Accueil and Plan); stop detail with all lines/directions (terminus-aware),
+one-field search (stops, lines and addresses, opened from Accueil and Plan) with a line sheet; stop detail with all lines/directions (terminus-aware),
 "Provisoire" boards and short-run labels; theoretical timetables (local); itinerary results and journey detail on a map (street-accurate ride
 paths from OSM, side-by-side lanes for shared paths); favorites (stop / stop+line /
 stop+line+direction) with per-departure line badges; home widget (one awaited SIRI request per refresh
@@ -607,7 +612,7 @@ Tests (`:transit`): `GtfsConverterTest`, `RaptorTest`, `RealtimeTest`,
 `RealNetworkBenchmarkTest` (seed network), `RideShapesTest`, `LineMapRegressionTest`, `LineMapFormatTest`
 (opt-in renderer: `LineMapComparisonTest`). Tests (`:app`): `NetworkIndexTest`, `FavoriteRekeyerTest`,
 `StopMergeTest`, `RealtimeGatewayTest`, `RequestBudgetTest`, `LocalItineraryRepositoryTest`,
-`JourneyPhantomCheckTest`, `JourneyWalkTrimmingTest`, `DepartureGroupingTest`, `PhantomDeparturesTest`, `HomeFormattingTest`, `FavoriteGroupsTest`, `SearchStopsUseCaseTest`, `SearchSectionsTest`, `HighlightRangesTest`, `SplitAddressLabelTest`, `ItineraryFormViewModelTest`, `ResultsLabelsTest`, `JourneyTimelineTest`, `StopSheetModelTest`, `DisruptionKindTest`, `DisruptionsScopesTest`, `RecentTripRepositoryTest`, `ShortFrenchDateTest`, `RouteEncodingTest`,
+`JourneyPhantomCheckTest`, `JourneyWalkTrimmingTest`, `DepartureGroupingTest`, `PhantomDeparturesTest`, `HomeFormattingTest`, `FavoriteGroupsTest`, `SearchStopsUseCaseTest`, `SearchSectionsTest`, `HighlightRangesTest`, `SplitAddressLabelTest`, `ItineraryFormViewModelTest`, `ResultsLabelsTest`, `JourneyTimelineTest`, `StopSheetModelTest`, `DisruptionKindTest`, `DisruptionsScopesTest`, `SearchLinesTest`, `LineStopsTest` (seed network), `RecentTripRepositoryTest`, `ShortFrenchDateTest`, `RouteEncodingTest`,
 `LiveApiShapeDecodingTest`, `ErrorMessagesTest`, `ItineraryTimeShiftTest`,
 `JourneyShareTextTest`, `TimetableHourBlocksTest`, `StopDetailFavoritesTest`, `GtfsRtDisruptionRepositoryTest`,
 `DisruptionRelevanceTest`, `StreetWalkPlanningTest`, `JourneyMapModelTest` (+ `JourneyBubblesTest`), `OptionLanesTest`, `LineMapLayersTest`,

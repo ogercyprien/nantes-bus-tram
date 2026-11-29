@@ -143,6 +143,18 @@ sealed class Screen(val route: String) {
         const val PRESELECT_STOP_ID_KEY = "preselectStopId"
     }
 
+    /**
+     * A line's sheet (from the search): its stops per direction. A `dialog` destination, like Stop
+     * Detail, so it overlays wherever the search was opened.
+     */
+    data object LineDetail : Screen("line/{lineId}") {
+        const val ROUTE_PATTERN = "line/{lineId}"
+
+        val arguments: List<NamedNavArgument> = listOf(navArgument("lineId") { type = NavType.StringType })
+
+        fun createRoute(lineId: String): String = "line/${encodeRouteArg(lineId)}"
+    }
+
     /** Pushed from Home's top-right icon. Normal back-stack destination. */
     data object Settings : Screen("settings")
 

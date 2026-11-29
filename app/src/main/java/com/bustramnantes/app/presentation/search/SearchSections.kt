@@ -1,6 +1,8 @@
 package com.bustramnantes.app.presentation.search
 
+import com.bustramnantes.app.domain.model.Line
 import com.bustramnantes.app.domain.model.RecentSearch
+import com.bustramnantes.app.domain.util.LineDisplayOrder
 import com.bustramnantes.app.domain.model.RecentSearchType
 import com.bustramnantes.app.domain.usecase.search.StopSearchResult
 import com.bustramnantes.app.domain.util.normalizeForMatch
@@ -11,6 +13,30 @@ enum class SearchScope(val label: String) {
     ALL("Tout"),
     STOPS("Arrêts"),
     ADDRESSES("Adresses"),
+    LINES("Lignes"),
+}
+
+/** Lines shown under "Tout" (all of them under "Lignes"). */
+const val LINES_UNDER_ALL = 4
+
+/**
+ * The lines matching [query]: a short name equal to it or starting with it first ("c" → C1…C9,
+ * "26" → 26), then (from three characters) the long names containing it, each part in [LineDisplayOrder] (trams first).
+ * Accents and case ignored. Empty for a blank query.
+ */
+fun searchLines(lines: List<Line>, query: String): List<Line> {
+    val q = normalizeForMatch(query)
+    if (q.isEmpty()) return emptyList()
+    val byName = lines.filter { normalizeForMatch(it.shortName).startsWith(q) }.sortedWith(
+        compareBy<Line> { normalizeForMatch(it.shortName) != q }.then(LineDisplayOrder),
+    )
+    // A letter or two would match half the long names ("c" in "François"): from three characters.
+    val byLongName = if (q.length < 3) {
+        emptyList()
+    } else {
+        lines.filter { it !in byName && normalizeForMatch(it.longName).contains(q) }.sortedWith(LineDisplayOrder)
+    }
+    return byName + byLongName
 }
 
 /** Addresses shown under "Tout" (all of them under "Adresses"). */

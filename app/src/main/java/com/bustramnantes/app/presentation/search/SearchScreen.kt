@@ -50,7 +50,14 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.text.style.TextOverflow
 import com.bustramnantes.app.domain.model.AddressResult
+import com.bustramnantes.app.domain.model.Line
+import com.bustramnantes.app.presentation.common.components.LineBadge
+import com.bustramnantes.app.presentation.common.components.LineBadgeSize
+import com.bustramnantes.app.presentation.itinerary.filterLabel
 import com.bustramnantes.app.domain.model.RecentSearchType
 import com.bustramnantes.app.domain.usecase.search.StopSearchResult
 import com.bustramnantes.app.presentation.common.components.ChoiceChip
@@ -86,6 +93,7 @@ fun SearchScreen(
     onNavigateToItinerary: (route: String) -> Unit,
     onPicked: (PickedEndpoint) -> Unit,
     modifier: Modifier = Modifier,
+    onLineChosen: (lineId: String) -> Unit = {},
     viewModel: SearchViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -154,6 +162,7 @@ fun SearchScreen(
                 onItineraryToStop = { result -> onNavigateToItinerary(viewModel.itineraryToStopRoute(result)) },
                 onItineraryToAddress = { label, lat, lon -> onNavigateToItinerary(viewModel.itineraryToAddressRoute(label, lat, lon)) },
                 onMyPosition = { scope.launch { viewModel.pickMyPosition()?.let(onPicked) } },
+                onLine = { onLineChosen(it.id) },
             )
         }
     }
@@ -176,6 +185,7 @@ fun SearchContent(
     onItineraryToAddress: (label: String, lat: Double, lon: Double) -> Unit,
     onMyPosition: () -> Unit,
     modifier: Modifier = Modifier,
+    onLine: (Line) -> Unit = {},
 ) {
     // A long-press deletes a recent search, with no undo - easy to trigger by accident. Confirm first.
     var pendingDelete by remember { mutableStateOf<RecentEntry?>(null) }
@@ -204,7 +214,7 @@ fun SearchContent(
                     .horizontalScroll(rememberScrollState())
                     .padding(horizontal = 16.dp, vertical = 4.dp),
             ) {
-                SearchScope.entries.forEach { scope ->
+                SearchScope.entries.filter { !picking || it != SearchScope.LINES }.forEach { scope ->
                     ChoiceChip(label = scope.label, selected = state.scope == scope, onClick = { onScopeChange(scope) })
                 }
             }
@@ -230,6 +240,7 @@ fun SearchContent(
                 nearbySection(state, onStop, onItineraryToStop.takeUnless { picking })
             } else {
                 stopsSection(state, onStop, onItineraryToStop.takeUnless { picking })
+                linesSection(state, onLine)
                 addressesSection(state, onAddress, onItineraryToAddress.takeUnless { picking })
             }
         }
@@ -344,6 +355,35 @@ private fun LazyListScope.stopsSection(
             onClick = { onStop(result) },
             onItinerary = onItinerary?.let { { it(result) } },
         )
+    }
+}
+
+/** Lines: badge, long name (the matched part in bold), mode as subtitle; tap = the line sheet. */
+private fun LazyListScope.linesSection(state: SearchUiState, onLine: (Line) -> Unit) {
+    val lines = state.visibleLines
+    if (lines.isEmpty()) return
+    item(key = "lines_header") { SectionHeader("Lignes") }
+    items(lines, key = { "line_${it.id}" }) { line ->
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 56.dp)
+                .clickable { onLine(line) }
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+        ) {
+            LineBadge(line, size = LineBadgeSize.Medium)
+            Spacer(Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = highlighted(line.longName.ifBlank { "Ligne ${line.shortName}" }, state.query),
+                    fontSize = 16.sp,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                SearchRowSubtitle(line.mode.filterLabel())
+            }
+        }
     }
 }
 

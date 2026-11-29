@@ -280,6 +280,30 @@ class ScreenshotTest {
         )
     }
 
+    @Test
+    fun ligne() = screenshot("ligne") {
+        val t1 = com.bustramnantes.app.domain.model.Line(
+            "FR_NAOLIB:Line:1", "1", "François Mitterrand - Jamet", "009A44", "FFFFFF", com.bustramnantes.app.domain.model.TransportMode.TRAM,
+            listOf(com.bustramnantes.app.domain.model.Direction("0", "Jamet"), com.bustramnantes.app.domain.model.Direction("1", "François Mitterrand")),
+        )
+        val others = listOf(
+            com.bustramnantes.app.domain.model.Line("FR_NAOLIB:Line:C1", "C1", "", "C8102E", "FFFFFF", com.bustramnantes.app.domain.model.TransportMode.BUS),
+            com.bustramnantes.app.domain.model.Line("FR_NAOLIB:Line:2", "2", "", "E2001A", "FFFFFF", com.bustramnantes.app.domain.model.TransportMode.TRAM),
+        )
+        val stops = listOf("Mitterrand", "Bourgonnière", "Romanet", "Commerce", "Bouffay", "Duchesse Anne", "Gare Nord").mapIndexed { i, name ->
+            com.bustramnantes.app.presentation.line.LineStopRow(
+                com.bustramnantes.app.domain.model.Stop("s$i", name, 0.0, 0.0, emptyList(), true),
+                if (name == "Commerce") others else if (i % 3 == 0) others.take(1) else emptyList(),
+            )
+        }
+        androidx.compose.material3.Surface(color = MaterialTheme.colorScheme.surfaceContainerLowest, modifier = Modifier.weight(1f)) {
+            com.bustramnantes.app.presentation.line.LineDetailContent(
+                state = com.bustramnantes.app.presentation.line.LineDetailUiState(line = t1, stops = stops, isLoading = false),
+                onDirection = {}, onDisruption = {}, onStopClick = {},
+            )
+        }
+    }
+
     /** Renders [content] on the screen's ground in both themes and saves `<name>-light/dark.png`. */
     private fun screenshot(name: String, content: @Composable ColumnScope.() -> Unit) {
         var themeMode by mutableStateOf(ThemeMode.LIGHT)

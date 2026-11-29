@@ -1,6 +1,7 @@
 package com.bustramnantes.app.presentation.search
 
 import com.bustramnantes.app.domain.model.AddressResult
+import com.bustramnantes.app.domain.model.Line
 import com.bustramnantes.app.domain.usecase.nearby.NearbyStop
 import com.bustramnantes.app.domain.usecase.search.StopSearchResult
 import com.bustramnantes.app.presentation.common.navigation.SearchPrefillTarget
@@ -8,8 +9,8 @@ import com.bustramnantes.app.presentation.common.navigation.SearchPrefillTarget
 /**
  * Single source of truth backing [SearchScreen]: one field for stops and addresses.
  *
- * Empty field: [favorites], [recents], [nearby]. Typed query: [stopResults] and [addressResults]
- * filtered by [scope].
+ * Empty field: [favorites], [recents], [nearby]. Typed query: [stopResults], [lineResults] and
+ * [addressResults] filtered by [scope].
  */
 data class SearchUiState(
     val query: String = "",
@@ -22,6 +23,8 @@ data class SearchUiState(
     val nearby: List<NearbyStop> = emptyList(),
     val stopResults: List<StopSearchResult> = emptyList(),
     val addressResults: List<AddressResult> = emptyList(),
+    /** Lines matching the query ([searchLines]). */
+    val lineResults: List<Line> = emptyList(),
     /** A Géoplateforme request is running (spinner in the "Adresses" header). */
     val isAddressSearching: Boolean = false,
     /** The last address request failed (offline): the section says so, stop results stay. */
@@ -36,22 +39,31 @@ data class SearchUiState(
 
     /** Stop rows shown for the current [scope]. */
     val visibleStops: List<StopSearchResult>
-        get() = if (isBlank || scope == SearchScope.ADDRESSES) emptyList() else stopResults
+        get() = if (isBlank || scope == SearchScope.ADDRESSES || scope == SearchScope.LINES) emptyList() else stopResults
+
+    /** Line rows shown for the current [scope] ([LINES_UNDER_ALL] under "Tout"; none in pick mode). */
+    val visibleLines: List<Line>
+        get() = when {
+            isBlank || pick != null || scope == SearchScope.STOPS || scope == SearchScope.ADDRESSES -> emptyList()
+            scope == SearchScope.ALL -> lineResults.take(LINES_UNDER_ALL)
+            else -> lineResults
+        }
 
     /** Address rows shown for the current [scope] ([ADDRESSES_UNDER_ALL] under "Tout"). */
     val visibleAddresses: List<AddressResult>
         get() = when {
-            isBlank || scope == SearchScope.STOPS -> emptyList()
+            isBlank || scope == SearchScope.STOPS || scope == SearchScope.LINES -> emptyList()
             scope == SearchScope.ALL -> addressResults.take(ADDRESSES_UNDER_ALL)
             else -> addressResults
         }
 
     /** The "Adresses" section shows (results, a spinner or an error) for this query and scope. */
     val showsAddressSection: Boolean
-        get() = !isBlank && scope != SearchScope.STOPS && query.trim().length >= ADDRESS_MIN_CHARS &&
+        get() = !isBlank && scope != SearchScope.STOPS && scope != SearchScope.LINES && query.trim().length >= ADDRESS_MIN_CHARS &&
             (visibleAddresses.isNotEmpty() || isAddressSearching || addressError)
 
     /** A typed query found nothing at all (and nothing is still loading). */
     val hasNoResult: Boolean
-        get() = !isBlank && visibleStops.isEmpty() && visibleAddresses.isEmpty() && !isAddressSearching && !addressError
+        get() = !isBlank && visibleStops.isEmpty() && visibleAddresses.isEmpty() && visibleLines.isEmpty() &&
+            (scope == SearchScope.LINES || (!isAddressSearching && !addressError))
 }

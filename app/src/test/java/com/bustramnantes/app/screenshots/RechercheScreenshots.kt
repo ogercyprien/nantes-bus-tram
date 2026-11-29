@@ -29,6 +29,7 @@ internal object RechercheScreenshots {
 
     val typed = SearchUiState(
         query = "Commer",
+        lineResults = listOf(Line("FR_NAOLIB:Line:C3", "C3", "Commerce - Armor", "8DB63C", "FFFFFF", TransportMode.BUS)),
         stopResults = listOf(
             stop("c", "Commerce", listOf(t1, t2, t3, c2, c3), favorite = true),
             stop("pc", "Place du Commerce", listOf(l23)),

@@ -89,6 +89,28 @@ class NetworkIndex(
     fun line(shortName: String): Line? = linesByShortName[shortName]
 
     /**
+     * The stops of line [lineId] in direction [directionCode] (`"0"`/`"1"`), in order: the pattern of
+     * that direction with the most trips (the main route, not a short run or a school variant), its
+     * quays mapped to display stops (merged like everywhere), a stop met twice in a row kept once.
+     * Empty for an unknown line or direction.
+     */
+    fun lineStops(lineId: String, directionCode: String): List<Stop> {
+        val route = lines.indexOfFirst { it.id == lineId }.takeIf { it >= 0 } ?: return emptyList()
+        val direction = directionCode.toIntOrNull() ?: return emptyList()
+        val candidates = network.patterns.indices.filter { network.patterns[it].route == route && network.patterns[it].directionId == direction }
+        if (candidates.isEmpty()) return emptyList()
+        val trips = IntArray(network.patterns.size)
+        for (p in network.tripPattern) trips[p]++
+        val main = candidates.maxWith(compareBy<Int> { trips[it] }.thenBy { network.patterns[it].quays.size })
+        val stops = ArrayList<Stop>()
+        for (quay in network.patterns[main].quays) {
+            val stop = stopById[network.stopPlaces[network.quayStopPlace[quay]].id] ?: continue
+            if (stops.lastOrNull()?.id != stop.id) stops += stop
+        }
+        return stops
+    }
+
+    /**
      * The lines/directions boardable at a stop, from the GTFS patterns - service-hours independent and
      * terminus-aware (a direction the stop only ends is left out). Ordered like the line catalog.
      */

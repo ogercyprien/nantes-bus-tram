@@ -55,6 +55,9 @@ class StopRepositoryImpl @Inject constructor(
 
     override suspend fun getStopById(id: String): Stop? = networkRepository.index().stop(id)
 
+    override suspend fun getLineStops(lineId: String, directionCode: String): List<Stop> =
+        networkRepository.index().lineStops(lineId, directionCode)
+
     override suspend fun getStopPlaceQuays(stopPlaceId: String): List<StopQuay> =
         networkRepository.index().stopPlaceQuays(stopPlaceId)
 

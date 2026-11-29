@@ -42,6 +42,9 @@ interface StopRepository {
      */
     suspend fun getNearbyStops(lat: Double, lon: Double, limit: Int): List<Stop>
 
+    /** The ordered stops of a line's direction (its main route), for the line sheet. */
+    suspend fun getLineStops(lineId: String, directionCode: String): List<Stop> = emptyList()
+
     /** Checks for a newer GTFS publication and installs it (one network for stops and lines). */
     suspend fun refreshStops(): DataResult<Unit>
 

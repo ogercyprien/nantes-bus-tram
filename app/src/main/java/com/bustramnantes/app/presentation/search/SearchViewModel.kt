@@ -7,7 +7,9 @@ import com.bustramnantes.app.domain.model.AddressResult
 import com.bustramnantes.app.domain.model.DataResult
 import com.bustramnantes.app.domain.model.RecentSearch
 import com.bustramnantes.app.domain.model.RecentSearchType
+import com.bustramnantes.app.domain.model.Line
 import com.bustramnantes.app.domain.repository.FavoriteRepository
+import com.bustramnantes.app.domain.repository.LineRepository
 import com.bustramnantes.app.domain.repository.GeocodingRepository
 import com.bustramnantes.app.domain.repository.RecentSearchRepository
 import com.bustramnantes.app.domain.usecase.nearby.GetNearbyStopsUseCase
@@ -52,6 +54,7 @@ class SearchViewModel @Inject constructor(
     private val searchStopsUseCase: SearchStopsUseCase,
     private val getNearbyStopsUseCase: GetNearbyStopsUseCase,
     private val locationProvider: LocationProvider,
+    lineRepository: LineRepository,
     savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
 
@@ -70,7 +73,16 @@ class SearchViewModel @Inject constructor(
     private var locationJob: Job? = null
     private var addressSearchJob: Job? = null
 
+    /** The line catalogue, for [searchLines]. */
+    private var lines: List<Line> = emptyList()
+
     init {
+        viewModelScope.launch {
+            lineRepository.observeLines().collect { all ->
+                lines = all
+                _uiState.update { it.copy(lineResults = searchLines(all, it.query)) }
+            }
+        }
         // Favourites and recents follow the database: a favourite added from a result's stop sheet
         // moves that stop from "Récents" to "Favoris" on return.
         viewModelScope.launch {
@@ -136,6 +148,7 @@ class SearchViewModel @Inject constructor(
         }
         runStopSearch(query)
         runAddressSearch(query)
+        _uiState.update { it.copy(lineResults = searchLines(lines, query)) }
     }
 
     /** A scope chip ("Tout" / "Arrêts" / "Adresses"). */
