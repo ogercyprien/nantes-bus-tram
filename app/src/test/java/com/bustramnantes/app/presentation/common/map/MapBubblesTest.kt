@@ -49,18 +49,18 @@ class MapBubblesTest {
             line("3B", "0", "Marcel Paul", TransportMode.TRAM),
         )
         val rows = MapBubbles.quayRows(pirmil)
-        assertEquals(listOf("→ Greneraie", "→ Marcel Paul"), rows.map { it.label })
+        assertEquals(listOf("vers Greneraie", "vers Marcel Paul"), rows.map { it.label })
         assertEquals(listOf("C4", "36", "38"), rows[0].badges.map { it.text })
         assertEquals("#E2001A", rows[0].badges[0].color)
         assertEquals(TransportMode.TRAM, rows[1].badges.single().mode)
 
         val four = quay(47.19, -1.54, *(1..4).map { line("$it", "0", "Dest $it") }.toTypedArray())
-        assertEquals((1..4).map { "→ Dest $it" }, MapBubbles.quayRows(four).map { it.label })
+        assertEquals((1..4).map { "vers Dest $it" }, MapBubbles.quayRows(four).map { it.label })
 
         val five = quay(47.19, -1.54, *(1..5).map { line("$it", "0", "Dest $it") }.toTypedArray())
         val fiveRows = MapBubbles.quayRows(five)
         assertEquals(MapBubbles.MAX_ROWS + 1, fiveRows.size)
-        assertEquals("→ Dest 4", fiveRows[MapBubbles.MAX_ROWS - 1].label)
+        assertEquals("vers Dest 4", fiveRows[MapBubbles.MAX_ROWS - 1].label)
         assertEquals("+ 1 autre direction", fiveRows.last().label)
 
         val busy = quay(47.19, -1.54, *(1..7).map { line("$it", "0", "Dest $it") }.toTypedArray())

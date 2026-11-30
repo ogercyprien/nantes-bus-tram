@@ -84,7 +84,7 @@ fun JourneyShareSheet(
 
     AppModalBottomSheet(onDismiss = onDismiss, title = "Partager le trajet") {
         Text(
-            text = "${formatClockTime(journey.departureTime, zone)} → ${formatClockTime(journey.arrivalTime, zone)} · $fromLabel → $toLabel",
+            text = "${formatClockTime(journey.departureTime, zone)} – ${formatClockTime(journey.arrivalTime, zone)} · de $fromLabel à $toLabel",
             fontSize = 14.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 2,

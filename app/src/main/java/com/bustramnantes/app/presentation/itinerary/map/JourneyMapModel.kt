@@ -98,7 +98,7 @@ internal const val BUBBLE_TITLE_COLOR = "#212121"
 /**
  * Where to board and alight each ride of [journey], as map bubbles at the **exact quays**
  * (`ConcernedStop.lat/lon` are the quay's GTFS position, not the stop's): "Montez ici" + the line's
- * badge + "→ direction" at the boarding quay, "Descendez ici" + the badge + the stop name at the
+ * badge + "vers direction" at the boarding quay, "Descendez ici" + the badge + the stop name at the
  * alighting one - at the departure, at every transfer (the quay you get off at and the one you get on
  * at, which can be across the street or around the corner) and at the arrival. Compact at low zoom:
  * "Montez [C6]" / "Descendez [C6]".
@@ -123,7 +123,7 @@ fun journeyBubbles(journey: Journey): List<MapBubble> {
         specs += Spec("b$k", board.lat, board.lon, -setsOff.first * BIAS to -setsOff.second * BIAS) { side, priority ->
             MapBubble(
                 key = "b$k", lat = board.lat, lon = board.lon, side = side,
-                rows = listOf(BubbleRow(listOf(badge), ride.directionName.takeIf { it.isNotBlank() }?.let { "→ $it" })),
+                rows = listOf(BubbleRow(listOf(badge), ride.directionName.takeIf { it.isNotBlank() }?.let { "vers $it" })),
                 title = "Montez ici", compactTitle = "Montez", titleColor = BUBBLE_TITLE_COLOR,
                 priority = priority, stopId = board.stopId,
             )

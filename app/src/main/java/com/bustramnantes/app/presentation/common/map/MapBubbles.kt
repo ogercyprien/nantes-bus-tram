@@ -22,7 +22,7 @@ enum class BubbleSide(val iconAnchor: String) {
 /** A line badge in a bubble: [color]/[textColor] as `#RRGGBB`, [mode] gives its shape (like `LineBadge`). */
 data class BubbleBadge(val text: String, val color: String, val textColor: String, val mode: TransportMode)
 
-/** One line of a bubble: badges, then a label ("→ Hôtel de Ville", or a stop name); either may be empty. */
+/** One line of a bubble: badges, then a label ("vers Hôtel de Ville", or a stop name); either may be empty. */
 data class BubbleRow(val badges: List<BubbleBadge>, val label: String? = null)
 
 /**
@@ -108,7 +108,7 @@ object MapBubbles {
     /**
      * The Plan tab's bubbles for an open stop's [quays] ([BoardingQuay], from the network): one per
      * quay, at its GTFS position, saying which lines board there and where they go. Lines going the
-     * same way share a row ("[C4] [36] [38] → Greneraie"); past [MAX_ROWS] rows the rest is counted.
+     * same way share a row ("[C4] [36] [38] vers Greneraie"); past [MAX_ROWS] rows the rest is counted.
      * Each bubble sits on the side away from the stop's other quays. Quays boarding one of [focus]
      * (the directions the sheet focuses) are [MapBubble.emphasised] and come first.
      */
@@ -150,7 +150,7 @@ object MapBubbles {
 
     /**
      * A quay's rows: its lines grouped by where they go (in the quay's line order), each row
-     * "badges → direction"; past [MAX_ROWS] rows, one extra row counts the directions left.
+     * "badges vers direction"; past [MAX_ROWS] rows, one extra row counts the directions left.
      */
     fun quayRows(quay: BoardingQuay): List<BubbleRow> {
         val byDirection = LinkedHashMap<String, MutableList<BubbleBadge>>()
@@ -159,7 +159,7 @@ object MapBubbles {
             val badges = byDirection.getOrPut(line.directionName) { ArrayList() }
             if (badges.none { it.text == badge.text }) badges += badge
         }
-        val rows = byDirection.map { (name, badges) -> BubbleRow(badges, if (name.isBlank()) null else "→ $name") }
+        val rows = byDirection.map { (name, badges) -> BubbleRow(badges, if (name.isBlank()) null else "vers $name") }
         if (rows.size <= MAX_ROWS) return rows
         val rest = rows.size - MAX_ROWS
         val more = if (rest == 1) "+ 1 autre direction" else "+ $rest autres directions"

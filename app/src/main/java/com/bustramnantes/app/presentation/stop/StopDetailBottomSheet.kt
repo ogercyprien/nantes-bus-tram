@@ -103,7 +103,6 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.bustramnantes.app.domain.model.Disruption
 import com.bustramnantes.app.domain.model.Line
-import com.bustramnantes.app.presentation.common.components.DepartureRow
 import com.bustramnantes.app.presentation.common.components.DisruptionBox
 import com.bustramnantes.app.presentation.common.components.DisruptionSheet
 import com.bustramnantes.app.presentation.common.components.LineBadgeWithAlert

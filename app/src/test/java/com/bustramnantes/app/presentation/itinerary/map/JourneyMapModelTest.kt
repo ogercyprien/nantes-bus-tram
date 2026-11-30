@@ -113,7 +113,7 @@ class JourneyBubblesTest {
         assertEquals("26", board26.badges.single().text)
         assertEquals("#0076BD", board26.badges.single().color)
         assertEquals(com.bustramnantes.app.domain.model.TransportMode.TRAM, board26.badges.single().mode)
-        assertEquals("→ Jonelière", board26.label)
+        assertEquals("vers Jonelière", board26.label)
         assertEquals("Stop 2", bubbles[1].rows.single().label)
         // The transfer's two quays (25 m apart east-west) never point their bubbles at each other: the
         // C2's alighting one goes beyond where the C2 arrives (north), the 26's boarding one east.

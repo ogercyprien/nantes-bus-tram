@@ -90,5 +90,5 @@ fun initialAddSelection(
 fun favoriteScopeLabel(favorite: Favorite): String = when (favorite.type) {
     FavoriteType.STOP -> "Tous les départs"
     FavoriteType.STOP_LINE -> "Les deux directions"
-    FavoriteType.STOP_LINE_DIRECTION -> "→ ${favorite.directionName ?: favorite.direction.orEmpty()}"
+    FavoriteType.STOP_LINE_DIRECTION -> "vers ${favorite.directionName ?: favorite.direction.orEmpty()}"
 }

@@ -236,37 +236,3 @@ fun ShortRunLabel(destination: String, modifier: Modifier = Modifier) {
         )
     }
 }
-
-/**
- * The former one-line-per-departure row: optional badge, [DepartureTimeText] ("3 min (17:43)"),
- * then the "→ …" label from [destinationLabel]. Kept only until the stop sheet (WP-08) and the
- * favourite cards (WP-03) use [DirectionDepartureRow]; deleted afterwards (WP-11).
- */
-@Deprecated("One row per line and direction now: use DirectionDepartureRow with summarizeDepartures.")
-@Composable
-fun DepartureRow(
-    departure: Departure,
-    fixedDirectionName: String?,
-    modifier: Modifier = Modifier,
-    showLineBadge: Boolean = false,
-    hasDisruption: Boolean = false,
-) {
-    Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
-        if (showLineBadge) {
-            LineBadgeWithAlert(
-                shortName = departure.lineNumber,
-                backgroundColorHex = departure.lineColor,
-                textColorHex = departure.lineTextColor,
-                mode = departure.transportMode,
-                hasDisruption = hasDisruption,
-                size = LineBadgeSize.Small,
-            )
-            Spacer(Modifier.width(8.dp))
-        }
-        DepartureTimeText(departure = departure)
-        departure.destinationLabel(fixedDirectionName)?.let { destination ->
-            Spacer(Modifier.width(8.dp))
-            ShortRunLabel(destination, modifier = Modifier.weight(1f))
-        }
-    }
-}

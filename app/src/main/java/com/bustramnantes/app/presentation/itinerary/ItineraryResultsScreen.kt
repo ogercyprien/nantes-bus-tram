@@ -393,7 +393,7 @@ private fun ResultsSheetHeader(
         )
         Column(modifier = Modifier.weight(1f).padding(start = 12.dp)) {
             Text(
-                text = "${formatClockTime(journey.departureTime)} → ${formatClockTime(journey.arrivalTime)} · " +
+                text = "${formatClockTime(journey.departureTime)} – ${formatClockTime(journey.arrivalTime)} · " +
                     formatJourneyDuration(journey.totalDurationSeconds),
                 style = MaterialTheme.typography.titleMedium,
                 maxLines = 1,

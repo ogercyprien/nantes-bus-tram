@@ -193,7 +193,7 @@ private fun FavoriteConfigRow(favorite: Favorite, onClick: () -> Unit) {
         Column {
             Text(text = favorite.stopName, style = MaterialTheme.typography.bodyLarge)
             Text(
-                text = "${favorite.lineShortName.orEmpty()} → ${(favorite.directionName ?: favorite.direction).orEmpty()}",
+                text = "${favorite.lineShortName.orEmpty()} vers ${(favorite.directionName ?: favorite.direction).orEmpty()}",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

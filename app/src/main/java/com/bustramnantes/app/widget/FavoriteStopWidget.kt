@@ -204,7 +204,7 @@ private fun FavoriteStopWidgetContent(
                                 }
                                 destination?.let {
                                     Text(
-                                        text = "  → $it",
+                                        text = "  jusqu'à $it",
                                         maxLines = 1,
                                         style = TextStyle(color = GlanceTheme.colors.onSurfaceVariant, fontSize = 12.sp),
                                     )

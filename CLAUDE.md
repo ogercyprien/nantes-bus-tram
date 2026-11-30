@@ -128,8 +128,8 @@ timetable. Real time = SIRI + GTFS-RT only. Since 2026-11 not even the plan-app 
   quay in **one** SIRI request (2,518 quays, 1.24 MB gzipped, 8–10 s, longer OkHttp timeout), at most
   every 10 min (2 min after a failure), so a stop opened next shows real time immediately. Never looped
   (1.2 MB per slot would be ~150 MB/h).
-- Stop Detail states the board's real-time status (`RealtimeStatus`): "Temps réel · mis à jour à
-  HH:mm", "Temps réel de HH:mm · actualisation…" (cached, spinner), "Récupération du temps réel…"
+- Stop Detail states the board's real-time status (`RealtimeStatus`): "Temps réel · HH:mm" (with
+  the live dot), "Temps réel de HH:mm · actualisation…" (cached, spinner), "Récupération du temps réel…"
   (spinner), "Temps réel indisponible · horaires théoriques", "Horaires théoriques" (bac only).
 - **Real-time flag** (`Departure.isRealtime`) = trip listed by SIRI ∧ ≤ 50 min ahead (Sunday study:
   93.8 % agreement with the official `is_rt`, 97–99 % within 20 min). SIRI field values can't reproduce
@@ -220,7 +220,7 @@ timetable. Real time = SIRI + GTFS-RT only. Since 2026-11 not even the plan-app 
   green start dot and a checkered arrival dot (an icon drawn at runtime: a circle layer can't carry a
   pattern) at the journey's first/last point; the camera fits it above the sheet. **Boarding /
   alighting bubbles** (`journeyBubbles`, `JourneyMapModel.bubbles`): at every ride's boarding and
-  alighting **quay** (`ConcernedStop.lat/lon` = the quay's GTFS position) a callout "Montez ici [C6] →
+  alighting **quay** (`ConcernedStop.lat/lon` = the quay's GTFS position) a callout "Montez ici [C6] vers
   direction" / "Descendez ici [C6] stop name" (compact "Montez [C6]" below z16, from z11), pushed away
   from the bubbles nearby (a transfer's two quays) and off the ride's own line; tap = Stop Detail.
   Walk legs already start/end exactly at the quays (`WalkGraph.pathTo` ends on the target's own point).
@@ -476,7 +476,7 @@ changing a rule, and keep it in step with the code.**
     `NetworkIndex.boardingQuays` (pure, `BoardingQuay`/`QuayLine`): every member StopPlace's quays,
     terminus-aware like `servedLines` (a test checks they board exactly what the stop serves), quays
     ≤ 3 m apart merged. `MapBubbles.forQuays`: one bubble per quay, rows = lines going the same way
-    ("[C4] [36] [38] → Greneraie", ≤ 4 direction rows, then one more "+ n autres directions"), side away from the stop's
+    ("[C4] [36] [38] vers Greneraie", ≤ 4 direction rows, then one more "+ n autres directions"), side away from the stop's
     other quays (`awayFromNeighbours`: facing quays get opposite pavements, a big stop spreads like a
     star). Camera: fits the quays above the sheet's peek, zoom clamped 15.5-18 (`cameraForQuays`), on
     each selection (the tapped side's quays for a split stop). Linked through the sheet's focus: a tap
@@ -556,6 +556,10 @@ changing a rule, and keep it in step with the code.**
 
 ## Conventions / gotchas
 - Match surrounding code style (heavy explanatory KDoc is the norm here).
+- UI text: no emoji and no arrow glyphs ("→", "↖", "🚶") - Material icons or words ("vers …",
+  "jusqu'au …"); the plain-text share (`JourneyShareText.kt`) is the one exception. Content shows in
+  sheets (`AppModalBottomSheet`); `AlertDialog` only for confirmations, the welcome dialog and the
+  Material date/time pickers. Colours from `MaterialTheme.colorScheme` / `extendedColors`.
 - Line colors: `Line.color` is stored WITHOUT `#`; `Departure.lineColor`/`ServedLine.lineColor` keep
   the `#`. `LineBadge` accepts either.
 - Bash tool: control characters in commands are rejected — use a Python script file for those edits.
@@ -612,7 +616,7 @@ Tests (`:transit`): `GtfsConverterTest`, `RaptorTest`, `RealtimeTest`,
 `RealNetworkBenchmarkTest` (seed network), `RideShapesTest`, `LineMapRegressionTest`, `LineMapFormatTest`
 (opt-in renderer: `LineMapComparisonTest`). Tests (`:app`): `NetworkIndexTest`, `FavoriteRekeyerTest`,
 `StopMergeTest`, `RealtimeGatewayTest`, `RequestBudgetTest`, `LocalItineraryRepositoryTest`,
-`JourneyPhantomCheckTest`, `JourneyWalkTrimmingTest`, `DepartureGroupingTest`, `PhantomDeparturesTest`, `HomeFormattingTest`, `FavoriteGroupsTest`, `SearchStopsUseCaseTest`, `SearchSectionsTest`, `HighlightRangesTest`, `SplitAddressLabelTest`, `ItineraryFormViewModelTest`, `ResultsLabelsTest`, `JourneyTimelineTest`, `StopSheetModelTest`, `DisruptionKindTest`, `DisruptionsScopesTest`, `SearchLinesTest`, `LineStopsTest` (seed network), `RecentTripRepositoryTest`, `ShortFrenchDateTest`, `RouteEncodingTest`,
+`JourneyPhantomCheckTest`, `JourneyWalkTrimmingTest`, `DepartureGroupingTest`, `PhantomDeparturesTest`, `HomeFormattingTest`, `FavoriteGroupsTest`, `SearchStopsUseCaseTest`, `SearchSectionsTest`, `HighlightRangesTest`, `SplitAddressLabelTest`, `ItineraryFormViewModelTest`, `ResultsLabelsTest`, `JourneyTimelineTest`, `StopSheetModelTest`, `DisruptionKindTest`, `DisruptionsScopesTest`, `SearchLinesTest`, `TokenContrastTest`, `LineStopsTest` (seed network), `RecentTripRepositoryTest`, `ShortFrenchDateTest`, `RouteEncodingTest`,
 `LiveApiShapeDecodingTest`, `ErrorMessagesTest`, `ItineraryTimeShiftTest`,
 `JourneyShareTextTest`, `TimetableHourBlocksTest`, `StopDetailFavoritesTest`, `GtfsRtDisruptionRepositoryTest`,
 `DisruptionRelevanceTest`, `StreetWalkPlanningTest`, `JourneyMapModelTest` (+ `JourneyBubblesTest`), `OptionLanesTest`, `LineMapLayersTest`,
