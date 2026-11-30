@@ -304,6 +304,55 @@ class ScreenshotTest {
         }
     }
 
+    @Test
+    fun reglages() = screenshot("reglages") {
+        Column(modifier = Modifier.weight(1f)) {
+            com.bustramnantes.app.presentation.settings.SettingsContent(
+                uiState = com.bustramnantes.app.presentation.settings.SettingsUiState(
+                    dynamicColorAvailable = true,
+                    stopsCacheTimestamp = System.currentTimeMillis() - 3_600_000,
+                    linesCacheTimestamp = System.currentTimeMillis() - 3_600_000,
+                    favoritesCount = 4,
+                    appVersionName = "1.0.3",
+                ),
+                isDebugBuild = false,
+                onEvent = {},
+            )
+        }
+    }
+
+    @Test
+    fun horaires() = screenshot("horaires") {
+        val entries = (5..23).flatMap { h ->
+            listOf(7, 22, 37, 52).map { m ->
+                com.bustramnantes.app.domain.model.TimetableEntry(kotlinx.datetime.LocalTime(h, m), false, if (m == 52 && h > 20) "Haluchère" else null)
+            }
+        } + listOf(com.bustramnantes.app.domain.model.TimetableEntry(kotlinx.datetime.LocalTime(0, 15), true, null))
+        val state = com.bustramnantes.app.presentation.timetable.TimetableUiState(
+            stopName = "Commerce", lineNumber = "C1", lineColor = "#C8102E", lineTextColor = "#FFFFFF",
+            directionName = "Gare de Chantenay", date = kotlinx.datetime.LocalDate(2026, 11, 19), isLoading = false,
+            hoursGrouped = com.bustramnantes.app.presentation.timetable.groupIntoHourBlocks(entries),
+            destinationLabels = listOf("Gare de Chantenay", "Haluchère"),
+        )
+        Row(modifier = Modifier.padding(horizontal = 16.dp)) { com.bustramnantes.app.presentation.timetable.TimetableTitle(state) }
+        Column(modifier = Modifier.weight(1f)) {
+            com.bustramnantes.app.presentation.timetable.TimetableContent(uiState = state, onDateClick = {}, onRetry = {})
+        }
+    }
+
+    @Test
+    fun widgetConfig() = screenshot("widget-config") {
+        fun fav(id: String, stop: String, line: String, color: String, dir: String) =
+            com.bustramnantes.app.domain.model.Favorite(id, com.bustramnantes.app.domain.model.FavoriteType.STOP_LINE_DIRECTION, "s$id", stop, "FR_NAOLIB:Line:$line", line, color, "FFFFFF", "0", dir, 0, 0)
+        Column(modifier = Modifier.weight(1f)) {
+            com.bustramnantes.app.widget.FavoriteStopWidgetConfigScreen(
+                favorites = listOf(fav("1", "Léon Jost", "26", "8DB63C", "Hôtel de Région"), fav("2", "Commerce", "1", "009A44", "Jamet"), fav("3", "Rond-Point de Rennes", "C2", "F39200", "Gare Sud")),
+                onFavoriteSelected = {},
+                modesByLineId = mapOf("FR_NAOLIB:Line:1" to com.bustramnantes.app.domain.model.TransportMode.TRAM),
+            )
+        }
+    }
+
     /** Renders [content] on the screen's ground in both themes and saves `<name>-light/dark.png`. */
     private fun screenshot(name: String, content: @Composable ColumnScope.() -> Unit) {
         var themeMode by mutableStateOf(ThemeMode.LIGHT)

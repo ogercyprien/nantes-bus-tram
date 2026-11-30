@@ -94,41 +94,7 @@ fun SettingsScreen(
     ) { paddingValues ->
         // Offline banner on every screen.
         OfflineAwareContent(modifier = Modifier.padding(paddingValues)) {
-            Column(
-                modifier = Modifier
-                    .verticalScroll(rememberScrollState())
-                    .fillMaxWidth(),
-            ) {
-                ThemeSection(
-                    selected = uiState.themeMode,
-                    dynamicColorAvailable = uiState.dynamicColorAvailable,
-                    dynamicColor = uiState.dynamicColor,
-                    onThemeModeSelected = { viewModel.onEvent(SettingsEvent.ThemeModeSelected(it)) },
-                    onDynamicColorToggled = { viewModel.onEvent(SettingsEvent.DynamicColorToggled(it)) },
-                )
-                HorizontalDivider()
-                CacheSection(
-                    stopsCacheTimestamp = uiState.stopsCacheTimestamp,
-                    linesCacheTimestamp = uiState.linesCacheTimestamp,
-                    isClearing = uiState.isClearingCache,
-                    onClearClicked = { viewModel.onEvent(SettingsEvent.ClearCacheClicked) },
-                )
-                HorizontalDivider()
-                FavoritesSection(
-                    favoritesCount = uiState.favoritesCount,
-                    onClearClicked = { viewModel.onEvent(SettingsEvent.ClearFavoritesClicked) },
-                )
-                HorizontalDivider()
-                AboutSection(appVersionName = uiState.appVersionName)
-                if (viewModel.isDebugBuild) {
-                    HorizontalDivider()
-                    DebugSection(
-                        isConverting = uiState.isDebugConverting,
-                        onConvertClicked = { viewModel.onEvent(SettingsEvent.DebugConvertGtfsClicked) },
-                        onRebuildLineMapClicked = { viewModel.onEvent(SettingsEvent.DebugRebuildLineMapClicked) },
-                    )
-                }
-            }
+            SettingsContent(uiState = uiState, isDebugBuild = viewModel.isDebugBuild, onEvent = viewModel::onEvent)
         }
     }
 
@@ -160,6 +126,46 @@ fun SettingsScreen(
             onConfirm = { viewModel.onEvent(SettingsEvent.ClearFavoritesConfirmed) },
             onDismiss = { viewModel.onEvent(SettingsEvent.ClearFavoritesDismissed) },
         )
+    }
+}
+
+/** The settings' sections, stateless (also rendered by the screenshot tests). */
+@Composable
+internal fun SettingsContent(uiState: SettingsUiState, isDebugBuild: Boolean, onEvent: (SettingsEvent) -> Unit) {
+    Column(
+        modifier = Modifier
+            .verticalScroll(rememberScrollState())
+            .fillMaxWidth(),
+    ) {
+        ThemeSection(
+            selected = uiState.themeMode,
+            dynamicColorAvailable = uiState.dynamicColorAvailable,
+            dynamicColor = uiState.dynamicColor,
+            onThemeModeSelected = { onEvent(SettingsEvent.ThemeModeSelected(it)) },
+            onDynamicColorToggled = { onEvent(SettingsEvent.DynamicColorToggled(it)) },
+        )
+        HorizontalDivider()
+        CacheSection(
+            stopsCacheTimestamp = uiState.stopsCacheTimestamp,
+            linesCacheTimestamp = uiState.linesCacheTimestamp,
+            isClearing = uiState.isClearingCache,
+            onClearClicked = { onEvent(SettingsEvent.ClearCacheClicked) },
+        )
+        HorizontalDivider()
+        FavoritesSection(
+            favoritesCount = uiState.favoritesCount,
+            onClearClicked = { onEvent(SettingsEvent.ClearFavoritesClicked) },
+        )
+        HorizontalDivider()
+        AboutSection(appVersionName = uiState.appVersionName)
+        if (isDebugBuild) {
+            HorizontalDivider()
+            DebugSection(
+                isConverting = uiState.isDebugConverting,
+                onConvertClicked = { onEvent(SettingsEvent.DebugConvertGtfsClicked) },
+                onRebuildLineMapClicked = { onEvent(SettingsEvent.DebugRebuildLineMapClicked) },
+            )
+        }
     }
 }
 

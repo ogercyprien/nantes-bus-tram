@@ -93,18 +93,12 @@ fun TimetableScreen(
             )
         },
     ) { paddingValues ->
-        Column(
-            modifier = Modifier
-                .padding(paddingValues)
-                .fillMaxSize(),
-        ) {
-            DateSelectorRow(date = uiState.date, onClick = { showDatePicker = true })
-            HorizontalDivider()
-            TimetableBody(
-                uiState = uiState,
-                onRetry = { viewModel.onEvent(TimetableEvent.Retry) },
-            )
-        }
+        TimetableContent(
+            uiState = uiState,
+            onDateClick = { showDatePicker = true },
+            onRetry = { viewModel.onEvent(TimetableEvent.Retry) },
+            modifier = Modifier.padding(paddingValues),
+        )
     }
 
     if (showDatePicker) {
@@ -119,8 +113,18 @@ fun TimetableScreen(
     }
 }
 
+/** The date row and the grid, stateless (also rendered by the screenshot tests). */
 @Composable
-private fun TimetableTitle(uiState: TimetableUiState) {
+internal fun TimetableContent(uiState: TimetableUiState, onDateClick: () -> Unit, onRetry: () -> Unit, modifier: Modifier = Modifier) {
+    Column(modifier = modifier.fillMaxSize()) {
+        DateSelectorRow(date = uiState.date, onClick = onDateClick)
+        HorizontalDivider()
+        TimetableBody(uiState = uiState, onRetry = onRetry)
+    }
+}
+
+@Composable
+internal fun TimetableTitle(uiState: TimetableUiState) {
     Column {
         Text(
             text = uiState.stopName.ifBlank { "Horaires" },

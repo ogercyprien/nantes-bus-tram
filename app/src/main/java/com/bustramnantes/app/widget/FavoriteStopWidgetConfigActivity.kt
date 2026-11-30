@@ -38,13 +38,13 @@ import com.bustramnantes.app.domain.model.Favorite
 import com.bustramnantes.app.domain.model.FavoriteType
 import com.bustramnantes.app.domain.model.TransportMode
 import com.bustramnantes.app.domain.repository.FavoriteRepository
+import com.bustramnantes.app.domain.repository.LineRepository
 import com.bustramnantes.app.presentation.common.components.EmptyState
 import com.bustramnantes.app.presentation.common.components.LineBadge
 import com.bustramnantes.app.presentation.common.components.LineBadgeSize
 import com.bustramnantes.app.presentation.common.theme.BusEtTramTheme
 import com.bustramnantes.app.worker.BackgroundWorkScheduler
 import dagger.hilt.android.AndroidEntryPoint
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -66,6 +66,9 @@ class FavoriteStopWidgetConfigActivity : ComponentActivity() {
 
     @Inject
     lateinit var favoriteRepository: FavoriteRepository
+
+    @Inject
+    lateinit var lineRepository: LineRepository
 
     private var appWidgetId: Int = AppWidgetManager.INVALID_APPWIDGET_ID
 
@@ -90,8 +93,11 @@ class FavoriteStopWidgetConfigActivity : ComponentActivity() {
         setContent {
             BusEtTramTheme {
                 Surface(modifier = Modifier.fillMaxSize()) {
+                    val favorites by favoriteRepository.observeFavorites().collectAsState(initial = null)
+                    val lines by lineRepository.observeLines().collectAsState(initial = emptyList())
                     FavoriteStopWidgetConfigScreen(
-                        favoritesFlow = favoriteRepository.observeFavorites(),
+                        favorites = favorites,
+                        modesByLineId = lines.associate { it.id to it.mode },
                         onFavoriteSelected = ::onFavoriteSelected,
                     )
                 }
@@ -122,13 +128,13 @@ class FavoriteStopWidgetConfigActivity : ComponentActivity() {
     }
 }
 
+/** The favourite picker, stateless ([favorites] null while loading; also rendered by the screenshot tests). */
 @Composable
-private fun FavoriteStopWidgetConfigScreen(
-    favoritesFlow: Flow<List<Favorite>>,
+internal fun FavoriteStopWidgetConfigScreen(
+    favorites: List<Favorite>?,
     onFavoriteSelected: (Favorite) -> Unit,
+    modesByLineId: Map<String, TransportMode> = emptyMap(),
 ) {
-    val favorites by favoritesFlow.collectAsState(initial = null)
-
     Column(modifier = Modifier.fillMaxSize().safeDrawingPadding().padding(16.dp)) {
         Text(
             text = "Choisir un favori pour le widget",
@@ -155,7 +161,11 @@ private fun FavoriteStopWidgetConfigScreen(
                 } else {
                     LazyColumn {
                         items(eligible, key = { it.id }) { favorite ->
-                            FavoriteConfigRow(favorite = favorite, onClick = { onFavoriteSelected(favorite) })
+                            FavoriteConfigRow(
+                                favorite = favorite,
+                                mode = favorite.lineId?.let(modesByLineId::get) ?: TransportMode.BUS,
+                                onClick = { onFavoriteSelected(favorite) },
+                            )
                         }
                     }
                 }
@@ -165,14 +175,12 @@ private fun FavoriteStopWidgetConfigScreen(
 }
 
 /**
- * Reuses the same [LineBadge] every other screen renders line badges with, instead of a hand-
- * rolled circle - fixes both the TRAM-vs-BUS shape mismatch (a hand-rolled circle can't distinguish
- * them) and clipping of longer line short-names (a fixed-size `Box` can't grow). [Favorite] carries
- * no transport-mode field, so this always renders the BUS (circular) shape - a reasonable default
- * since most lines are bus, and still strictly better than the previous always-circular hand-roll.
+ * One favourite to pick: its [LineBadge] in the shape of its [mode] ([Favorite] carries no mode: the
+ * activity resolves it from the line catalogue; a bus pill when unknown), the stop name over "vers
+ * …" (the badge already says the line).
  */
 @Composable
-private fun FavoriteConfigRow(favorite: Favorite, onClick: () -> Unit) {
+private fun FavoriteConfigRow(favorite: Favorite, mode: TransportMode, onClick: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -187,13 +195,13 @@ private fun FavoriteConfigRow(favorite: Favorite, onClick: () -> Unit) {
             shortName = favorite.lineShortName.orEmpty(),
             backgroundColorHex = favorite.lineColor.orEmpty(),
             textColorHex = favorite.lineTextColor.orEmpty(),
-            mode = TransportMode.BUS,
+            mode = mode,
             size = LineBadgeSize.Medium,
         )
         Column {
             Text(text = favorite.stopName, style = MaterialTheme.typography.bodyLarge)
             Text(
-                text = "${favorite.lineShortName.orEmpty()} vers ${(favorite.directionName ?: favorite.direction).orEmpty()}",
+                text = "vers ${(favorite.directionName ?: favorite.direction).orEmpty()}",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
