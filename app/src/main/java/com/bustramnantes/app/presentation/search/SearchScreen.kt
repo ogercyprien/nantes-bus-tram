@@ -64,6 +64,7 @@ import com.bustramnantes.app.presentation.common.components.ChoiceChip
 import com.bustramnantes.app.presentation.common.components.EmptyState
 import com.bustramnantes.app.presentation.common.components.LineBadgeStrip
 import com.bustramnantes.app.presentation.common.components.OfflineAwareContent
+import com.bustramnantes.app.presentation.common.components.SEARCH_PLACEHOLDER
 import com.bustramnantes.app.presentation.common.components.SectionHeader
 import com.bustramnantes.app.presentation.common.navigation.PickedEndpoint
 import com.bustramnantes.app.presentation.common.navigation.SearchPrefillTarget
@@ -127,7 +128,7 @@ fun SearchScreen(
                     placeholder = when (uiState.pick) {
                         SearchPrefillTarget.DEPART -> "Départ"
                         SearchPrefillTarget.ARRIVE -> "Arrivée"
-                        null -> "Arrêt, adresse, ligne"
+                        null -> SEARCH_PLACEHOLDER
                     },
                     focusRequester = focusRequester,
                     modifier = Modifier.weight(1f),

@@ -78,6 +78,7 @@ import com.bustramnantes.app.presentation.common.components.EmptyState
 import com.bustramnantes.app.presentation.common.components.LineBadgeStrip
 import com.bustramnantes.app.presentation.common.components.NameWithLineBadges
 import com.bustramnantes.app.presentation.common.components.OfflineAwareContent
+import com.bustramnantes.app.presentation.common.components.SearchPill
 import com.bustramnantes.app.presentation.common.components.SectionHeader
 import com.bustramnantes.app.presentation.common.theme.extendedColors
 
@@ -317,30 +318,7 @@ internal fun EditModeList(state: HomeUiState.Content, onEvent: (HomeEvent) -> Un
 @Composable
 private fun SearchFieldRow(onSearch: () -> Unit, onOpenSettings: () -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Surface(
-            onClick = onSearch,
-            shape = CircleShape,
-            color = MaterialTheme.colorScheme.surfaceContainerLowest,
-            border = BorderStroke(1.dp, MaterialTheme.extendedColors.fieldBorder),
-            modifier = Modifier
-                .weight(1f)
-                .height(48.dp)
-                .semantics { role = Role.Button },
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 16.dp)) {
-                Icon(
-                    Icons.Filled.Search,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Spacer(Modifier.width(12.dp))
-                Text(
-                    text = "Arrêt, adresse, ligne",
-                    fontSize = 16.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
+        SearchPill(onClick = onSearch, modifier = Modifier.weight(1f))
         Spacer(Modifier.width(4.dp))
         IconButton(onClick = onOpenSettings, modifier = Modifier.size(48.dp)) {
             Icon(Icons.Filled.Settings, contentDescription = "Paramètres", tint = MaterialTheme.colorScheme.onSurfaceVariant)

@@ -442,9 +442,11 @@ changing a rule, and keep it in step with the code.**
   as `"home" / "itinerary" / "map"` (`tabNameOf`); `resolveStartTab` maps the old `"nearby"` /
   `"search"` (and a first launch) to Accueil.
 - **Search is not a tab**: `Screen.Search` (`search?query=&pick=`) is a full-screen destination
-  opened on top of Accueil or Plan (`NavController.openSearch`); Back returns there. A stop chosen in
-  a search opened from Plan is selected on the map (`showStopOnMap`), from elsewhere it opens the
-  Stop Detail dialog. `pick` = `DEPART | ARRIVE` is the pick mode for the itinerary form.
+  opened on top of Accueil or Plan (`NavController.openSearch`, from the read-only `SearchPill` both
+  show; the Plan tab has no search of its own); Back returns there. A stop chosen in a search opened
+  from Plan pops back to the same map entry (camera kept) with the stop as its preselection
+  (`Screen.Map.PRESELECT_STOP_ID_KEY`) and is selected there; from elsewhere it opens the Stop Detail
+  dialog. `pick` = `DEPART | ARRIVE` is the pick mode for the itinerary form.
 - A stop sheet's "Départ d'ici" / "Arrivée ici" (`StopDetailEffect.NavigateToItinerary`) build a
   `Screen.Itinerary.createRoute(prefill…)` and land on the Itinéraire tab through
   `openItineraryForm` (pops to the start destination, always a fresh entry so the prefill applies).

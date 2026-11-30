@@ -110,11 +110,14 @@ fun AppNavGraph(
                     navController.popBackStack()
                 },
                 onNavigateToItinerary = { route -> navController.openItineraryForm(route) },
-                // Opened from Plan: the stop is selected on the map (its own sheet); from anywhere
-                // else: the Stop Detail sheet over the search, so Back returns to the results.
+                // Opened from Plan: back to the map (camera and tab kept), the stop handed over as a
+                // preselection on its entry and selected there (its own sheet); from anywhere else:
+                // the Stop Detail sheet over the search, so Back returns to the results.
                 onStopChosen = { stopId ->
-                    if (navController.previousBackStackEntry?.destination?.route == Screen.Map.route) {
-                        navController.showStopOnMap(stopId)
+                    val map = navController.previousBackStackEntry?.takeIf { it.destination.route == Screen.Map.route }
+                    if (map != null) {
+                        navController.popBackStack()
+                        map.savedStateHandle[Screen.Map.PRESELECT_STOP_ID_KEY] = stopId
                     } else {
                         navController.navigate(Screen.StopDetail.createRoute(stopId))
                     }

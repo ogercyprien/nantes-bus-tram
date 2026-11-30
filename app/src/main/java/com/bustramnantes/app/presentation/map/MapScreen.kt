@@ -62,7 +62,8 @@ import com.bustramnantes.app.presentation.stop.StopDetailViewModel
 import com.bustramnantes.app.presentation.common.utils.NANTES_LATITUDE
 import com.bustramnantes.app.presentation.common.utils.NANTES_LONGITUDE
 import com.bustramnantes.app.presentation.common.utils.isWithinNantesArea
-import com.bustramnantes.app.presentation.map.components.MapSearchBar
+import com.bustramnantes.app.presentation.common.components.SearchPill
+import com.bustramnantes.app.presentation.common.navigation.openSearch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -534,7 +535,6 @@ fun MapScreen(
         while (attempts < LOCATION_POLL_ATTEMPTS && !hasCenteredOnUser) {
             val location = locationComponent.lastKnownLocation
             if (location != null) {
-                viewModel.onEvent(MapEvent.UserLocationKnown(location.latitude, location.longitude))
                 if (isWithinNantesArea(location.latitude, location.longitude)) {
                     hasCenteredOnUser = true
                     map.easeCamera(
@@ -588,18 +588,11 @@ fun MapScreen(
                 NaolibMapView(onStyleLoaded = ::onStyleLoaded, modifier = Modifier.fillMaxSize())
             }
 
-            MapSearchBar(
-                query = uiState.searchQuery,
-                isExpanded = uiState.isSearchExpanded,
-                results = uiState.searchResults,
-                isSearching = uiState.isSearching,
-                showNoResults = uiState.showNoResults,
-                onQueryChange = { viewModel.onEvent(MapEvent.SearchQueryChanged(it)) },
-                onExpandedChange = { viewModel.onEvent(MapEvent.SearchExpandedChanged(it)) },
-                onResultSelected = { stop ->
-                    viewModel.onEvent(MapEvent.SearchExpandedChanged(false))
-                    selectStopOnMap(stop)
-                },
+            // The full-screen search, on top of this tab; a stop chosen there comes back as a
+            // preselection on this entry (see AppNavGraph), selected without leaving the tab.
+            SearchPill(
+                onClick = { navController.openSearch() },
+                shadow = 4.dp,
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .statusBarsPadding()
