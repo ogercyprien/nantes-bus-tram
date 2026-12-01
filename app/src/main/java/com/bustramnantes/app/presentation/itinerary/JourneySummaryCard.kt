@@ -197,7 +197,7 @@ fun RideDeparturesText(
     onTimeClick: ((journeyIndex: Int) -> Unit)? = null,
 ) {
     if (!withOwn && departures.following.isEmpty()) return
-    val realtime = MaterialTheme.colorScheme.primary
+    val realtime = MaterialTheme.extendedColors.liveText
     val phantom = MaterialTheme.colorScheme.outline
     fun AnnotatedString.Builder.time(label: DepartureTimeLabel, bold: Boolean) {
         val style = when {

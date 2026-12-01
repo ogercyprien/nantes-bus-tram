@@ -1,6 +1,7 @@
 package com.bustramnantes.app.presentation.common.components
 
 import androidx.compose.foundation.clickable
+import com.bustramnantes.app.presentation.common.theme.extendedColors
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -58,7 +59,7 @@ data class BadgeSpec(
  *
  * - the suspected phantoms scheduled before the next departure, each as a small struck-through
  *   "17:43 · probablement supprimé" line (outline colour, italic) above the time;
- * - real time: [LiveDot], the minutes large and bold in `primary` ("5"), then "min" in 13 sp;
+ * - real time: [LiveDot], the minutes large and bold in `extendedColors.liveText` ("5"), then "min" in 13 sp;
  * - theoretical: "17:43 · théorique" in 15 sp, `onSurfaceVariant` - the dot, the weight and the word
  *   carry the difference, not colour and motion alone;
  * - under it, [DepartureSummary.followingText] ("puis 16, 27 min") in 13 sp;
@@ -95,14 +96,14 @@ fun NextDepartureBlock(
             )
             next.isRealtime -> Row(verticalAlignment = Alignment.CenterVertically) {
                 LiveDot()
-                Spacer(Modifier.width(6.dp))
+                Spacer(Modifier.width(LIVE_DOT_GAP))
                 Text(
                     text = next.text,
                     style = MaterialTheme.typography.bodyLarge.tabular(),
                     fontSize = if (size == NextDepartureSize.Large) 26.sp else 18.sp,
                     lineHeight = if (size == NextDepartureSize.Large) 30.sp else 22.sp,
                     fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary,
+                    color = MaterialTheme.extendedColors.liveText,
                 )
                 next.unit?.let { unit ->
                     Spacer(Modifier.width(3.dp))
@@ -110,7 +111,7 @@ fun NextDepartureBlock(
                         text = unit,
                         style = MaterialTheme.typography.bodySmall,
                         fontWeight = FontWeight.Medium,
-                        color = MaterialTheme.colorScheme.primary,
+                        color = MaterialTheme.extendedColors.liveText,
                     )
                 }
             }

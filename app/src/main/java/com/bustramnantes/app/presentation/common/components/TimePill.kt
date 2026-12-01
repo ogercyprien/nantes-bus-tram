@@ -38,7 +38,7 @@ fun TimePill(
 ) {
     val color = when {
         isSuspectedPhantom -> MaterialTheme.colorScheme.outline
-        isRealtime -> MaterialTheme.colorScheme.primary
+        isRealtime -> MaterialTheme.extendedColors.liveText
         else -> MaterialTheme.colorScheme.onSurface
     }
     val description = when {

@@ -22,6 +22,12 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.bustramnantes.app.presentation.common.theme.extendedColors
 
+/** Core diameter: sized to the 13-15 sp text it sits beside. */
+val LIVE_DOT_SIZE = 6.4.dp
+
+/** Space between the dot and its text. */
+val LIVE_DOT_GAP = 10.dp
+
 /** Length of one ring cycle. */
 private const val LIVE_CYCLE_MS = 1_500
 
@@ -35,11 +41,11 @@ private const val RING_START_ALPHA = 0.8f
 private const val RING_END_SCALE = 2.8f
 private const val GLOW_ALPHA = 0.6f
 
-/** Ring diameter at the start of its growth: the core plus 2 dp on every side. */
-private val RING_GROWTH = 2.dp
+/** Ring diameter at the start of its growth: the core plus 1.6 dp on every side. */
+private val RING_GROWTH = 1.6.dp
 
 /** How far the glow reaches beyond the core's edge. */
-private val GLOW_REACH = 10.dp
+private val GLOW_REACH = 8.dp
 
 /**
  * The real-time cue: a green dot that blinks like a status beacon, emitting rings of fading light.
@@ -51,19 +57,20 @@ private val GLOW_REACH = 10.dp
  *   shown;
  * - glow: a soft halo of the same colour, from 60 % alpha at the core's edge to transparent
  *   [GLOW_REACH] further out;
- * - two rings, starting 2 dp larger than the core on every side, each over [LIVE_CYCLE_MS]: scale
+ * - two rings, starting 1.6 dp larger than the core on every side, each over [LIVE_CYCLE_MS]: scale
  *   1 to 2.8 and alpha 0.8 to 0 over the first 75 % of the cycle (eased out), invisible for the
  *   rest; the second starts 45 % of a cycle after the first. One infinite transition drives both,
  *   so a list of rows costs one animated value per dot.
  *
  * The composable **measures as the core only** and draws the glow and rings outside its bounds
- * (they reach about 34 dp across), so rows keep their height. Nothing between it and its card may
+ * (they reach about 27 dp across), so rows keep their height; callers leave [LIVE_DOT_GAP] before
+ * the text so the rings don't sit on it. Nothing between it and its card may
  * clip. With system animations off ([rememberSystemAnimationsEnabled]) only the core and the glow.
  */
 @Composable
 fun LiveDot(
     modifier: Modifier = Modifier,
-    size: Dp = 8.dp,
+    size: Dp = LIVE_DOT_SIZE,
     color: Color = MaterialTheme.extendedColors.live,
 ) {
     val animate = rememberSystemAnimationsEnabled()

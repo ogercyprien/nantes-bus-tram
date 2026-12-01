@@ -58,14 +58,14 @@ fun DepartureTimeText(
         // Fixed-width slot so scheduled (dot-less) and real-time rows share the same left margin.
         Box(
             modifier = Modifier
-                .size(width = 8.dp, height = 14.dp),
+                .size(width = LIVE_DOT_SIZE, height = 14.dp),
             contentAlignment = Alignment.Center,
         ) {
             if (isRealtime) {
                 LiveDot()
             }
         }
-        Spacer(Modifier.width(6.dp))
+        Spacer(Modifier.width(LIVE_DOT_GAP))
         val time = formatDepartureTime(departureTime, now)
         Text(
             text = if (isSuspectedPhantom) {

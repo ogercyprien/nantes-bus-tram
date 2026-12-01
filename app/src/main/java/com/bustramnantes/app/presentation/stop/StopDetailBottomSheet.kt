@@ -26,6 +26,7 @@ import com.bustramnantes.app.domain.util.LineDisplayOrder
 import com.bustramnantes.app.presentation.common.components.AppModalBottomSheet
 import com.bustramnantes.app.presentation.common.components.DisruptionAmber
 import com.bustramnantes.app.presentation.common.components.LineBadgeStrip
+import com.bustramnantes.app.presentation.common.components.LIVE_DOT_GAP
 import com.bustramnantes.app.presentation.common.components.LiveDot
 import com.bustramnantes.app.presentation.common.components.NextDepartureBlock
 import com.bustramnantes.app.presentation.common.components.NextDepartureSize
@@ -569,7 +570,7 @@ private fun RealtimeStatusLabel(status: RealtimeStatus) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         if (status is RealtimeStatus.Live) {
             LiveDot()
-            Spacer(Modifier.width(8.dp))
+            Spacer(Modifier.width(LIVE_DOT_GAP))
         }
         if (spinning) {
             CircularProgressIndicator(
@@ -734,7 +735,7 @@ private fun DepartureLine(departure: Departure, directionName: String, now: kotl
             fontWeight = if (departure.isRealtime && !phantom) FontWeight.Bold else FontWeight.Normal,
             color = when {
                 phantom -> MaterialTheme.colorScheme.outline
-                departure.isRealtime -> MaterialTheme.colorScheme.primary
+                departure.isRealtime -> MaterialTheme.extendedColors.liveText
                 else -> MaterialTheme.colorScheme.onSurface
             },
             textDecoration = if (phantom) TextDecoration.LineThrough else null,

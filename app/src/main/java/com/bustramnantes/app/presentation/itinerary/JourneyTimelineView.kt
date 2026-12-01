@@ -55,6 +55,7 @@ import com.bustramnantes.app.domain.model.TimeSourceType
 import com.bustramnantes.app.presentation.common.components.DisruptionAmber
 import com.bustramnantes.app.presentation.common.components.LineBadgeSize
 import com.bustramnantes.app.presentation.common.components.LineBadgeWithAlert
+import com.bustramnantes.app.presentation.common.components.LIVE_DOT_GAP
 import com.bustramnantes.app.presentation.common.components.LiveDot
 import com.bustramnantes.app.presentation.common.components.TimePill
 import com.bustramnantes.app.presentation.common.components.parseHexColor
@@ -214,7 +215,7 @@ private fun BoardContent(node: TimelineNode.Board, actions: TimelineActions, exp
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
         if (leg.timeSourceType == TimeSourceType.REALTIME) {
             LiveDot()
-            Spacer(Modifier.width(8.dp))
+            Spacer(Modifier.width(LIVE_DOT_GAP))
             Text("Temps réel", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         } else {
             Text("Horaire théorique", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)

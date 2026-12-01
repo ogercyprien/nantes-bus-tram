@@ -15,7 +15,9 @@ import androidx.compose.ui.graphics.Color
  * @property fieldBorder idle text field and chip border (1 dp).
  * @property selectedToggleContainer background of a pressed toggle chip (filters, favourite picker).
  * @property selectedToggleBorder border of a pressed toggle chip.
- * @property live the real-time dot, the same green in both themes. Never text: about 2.5:1 on white.
+ * @property live the real-time dot, the same green in both themes.
+ * @property liveText a real-time time (minutes, clock, pills): the dot's own green, so the dot and
+ *   its time read as one cue. About 2.5:1 on white - bold and large where it matters.
  * @property warningContainer disruption banner and one-line disruption rows.
  * @property onWarningContainer text and icons on [warningContainer].
  * @property warningText a one-line disruption text inside a card (on the card colour).
@@ -27,6 +29,7 @@ data class ExtendedColors(
     val selectedToggleContainer: Color,
     val selectedToggleBorder: Color,
     val live: Color,
+    val liveText: Color,
     val warningContainer: Color,
     val onWarningContainer: Color,
     val warningText: Color,
@@ -44,6 +47,7 @@ internal val LightExtendedColors = ExtendedColors(
     selectedToggleContainer = Color(0xFFE3F3FF),
     selectedToggleBorder = BrandPrimaryLight,
     live = LiveGreen,
+    liveText = LiveGreen,
     warningContainer = Color(0xFFFFF1D6),
     onWarningContainer = Color(0xFF3D2E00),
     warningText = Color(0xFF6B4100),
@@ -54,6 +58,7 @@ internal val DarkExtendedColors = ExtendedColors(
     selectedToggleContainer = Color(0xFF00344A),
     selectedToggleBorder = BrandPrimaryDark,
     live = LiveGreen,
+    liveText = LiveGreen,
     warningContainer = Color(0xFF4A3800),
     onWarningContainer = Color(0xFFFFE08A),
     warningText = Color(0xFFFFCF70),
