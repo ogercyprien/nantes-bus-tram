@@ -1,0 +1,5 @@
+- Nouvelle interface : trois onglets (Accueil, Itinéraire, Plan) et une seule recherche pour arrêts, adresses et lignes, avec une fiche par ligne
+- Accueil : favoris avec le prochain départ en grand, arrêts à proximité, perturbations de vos lignes
+- Perturbations : vos lignes, tout le réseau ou ligne par ligne
+- Itinéraires : nouveau formulaire avec trajets récents, résultats sur un plan aux couleurs des lignes, trajet en une frise
+- Temps réel : point vert pulsant et horaires en vert

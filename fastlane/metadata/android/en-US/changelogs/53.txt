@@ -1,0 +1,5 @@
+- New design: three tabs (Home, Itinerary, Map) and one search for stops, addresses and lines, with a sheet per line listing its stops
+- Home: favourites with the next departure in large, nearby stops, notices about your lines
+- Disruptions: your lines, the whole network or line by line
+- Itineraries: a new form with recent trips, results on a map in the line colours, the journey as one timeline
+- Real time: a pulsing green dot and green times
