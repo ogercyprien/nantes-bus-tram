@@ -99,20 +99,18 @@ class OptionLanesTest {
     }
 
     @Test
-    fun `journeys on the same route share a colour and a line on the map`() {
+    fun `journeys on the same route share a line on the map`() {
         val path = listOf(47.20 to -1.55, 47.21 to -1.54)
         val c2 = JourneyFixtures.journey(JourneyFixtures.ride("C2", "E2001A", path, path))
         val c2Later = JourneyFixtures.journey(JourneyFixtures.ride("C2", "E2001A", path, path))
         val tram = JourneyFixtures.journey(JourneyFixtures.ride("3", "0076BD", path, path))
         val routes = optionRoutes(listOf(c2, tram, c2Later))
         assertEquals(listOf(listOf(0, 2), listOf(1)), routes.map { it.journeyIndices })
-        assertEquals(OPTION_COLORS[0], routes[0].color)
-        assertEquals(OPTION_COLORS[1], routes[1].color)
         assertEquals(mapOf(0 to 0, 2 to 0, 1 to 1), routeOfJourney(routes))
     }
 
     @Test
-    fun `every ride of route k is drawn in that route's colour, walks keep theirs`() {
+    fun `rides are drawn in their line's colour, walks in grey`() {
         val path = listOf(47.20 to -1.55, 47.21 to -1.54)
         val walked = JourneyFixtures.journey(
             JourneyFixtures.walk(47.199 to -1.551, 47.20 to -1.55),
@@ -120,11 +118,10 @@ class OptionLanesTest {
             JourneyFixtures.ride("3", "0076BD", listOf(47.21 to -1.54, 47.22 to -1.53), listOf(47.21 to -1.54, 47.22 to -1.53)),
         )
         val other = JourneyFixtures.journey(JourneyFixtures.ride("C1", "C8102E", path, path))
-        optionRoutes(listOf(walked, other)).forEachIndexed { k, route ->
-            assertEquals(OPTION_COLORS[k], route.color)
-            route.legs.filterNot { it.isWalk }.forEach { assertEquals(OPTION_COLORS[k], it.color) }
-            route.legs.filter { it.isWalk }.forEach { assertEquals(WALK_COLOR, it.color) }
-        }
+        val routes = optionRoutes(listOf(walked, other))
+        assertEquals(listOf("#E2001A", "#0076BD"), routes[0].legs.filterNot { it.isWalk }.map { it.color })
+        assertEquals(listOf("#C8102E"), routes[1].legs.filterNot { it.isWalk }.map { it.color })
+        routes.flatMap { it.legs }.filter { it.isWalk }.forEach { assertEquals(WALK_COLOR, it.color) }
     }
 
     @Test

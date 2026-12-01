@@ -1,23 +1,32 @@
 package com.bustramnantes.app.presentation.itinerary
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.background
+import androidx.compose.animation.core.exponentialDecay
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.gestures.AnchoredDraggableState
+import androidx.compose.foundation.gestures.DraggableAnchors
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.anchoredDraggable
+import androidx.compose.foundation.gestures.animateTo
+import androidx.compose.foundation.layout.offset
+import androidx.compose.material3.BottomSheetDefaults
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntOffset
+import kotlin.math.roundToInt
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material3.SheetValue
-import androidx.compose.material3.rememberStandardBottomSheetState
-import androidx.compose.ui.graphics.Color
 import com.bustramnantes.app.presentation.itinerary.map.ItineraryOptionsMap
 import com.bustramnantes.app.presentation.itinerary.map.optionRoutes
 import com.bustramnantes.app.presentation.itinerary.map.routeOfJourney
 import com.bustramnantes.app.presentation.itinerary.map.journeyMapModel
 import com.bustramnantes.app.presentation.itinerary.map.JourneyMap
-import androidx.compose.material3.rememberBottomSheetScaffoldState
-import androidx.compose.material3.BottomSheetScaffold
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Arrangement
@@ -263,14 +272,17 @@ fun ItineraryResultsScreen(
 
 
 /**
- * The results on a map: every route of the list in its own colour, side by side where they share a
- * path ([ItineraryOptionsMap]), under a non-modal sheet holding the list - one card per route
+ * The results on a map: every route of the list in its line colours, side by side where they share
+ * a path ([ItineraryOptionsMap]), under a non-modal sheet holding the list - one card per route
  * ([resultGroups], ordered by [sort]), its other journeys as the card's "puis …" times. The sheet opens over
  * [RESULTS_SHEET_FRACTION] of the screen and collapses to a strip ([ResultsSheetHeader]) that shows the
  * journey highlighted on the map - tap a route's line to highlight it, the strip (or its card) to
  * open it. Without any drawable route, the list alone.
+ *
+ * The sheet moves **only by its handle** (drag it, or tap it to toggle): a `BottomSheetScaffold` also
+ * took the list's flings and the drags on the cards, so scrolling the list kept collapsing it.
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
 @Composable
 private fun ResultsWithMap(
     state: ItineraryResultsUiState.Success,
@@ -283,7 +295,6 @@ private fun ResultsWithMap(
 ) {
     val routes = remember(state.journeys) { optionRoutes(state.journeys) }
     val routeOf = remember(routes) { routeOfJourney(routes) }
-    val colors = remember(routes) { routeOf.mapValues { (_, r) -> Color(android.graphics.Color.parseColor(routes[r].color)) } }
     val arriveBy = requested as? ItineraryTimePreference.ArriveBy
     val groups = remember(state.journeys, sort, arriveBy) { resultGroups(state.journeys, sort, arriveBy = arriveBy != null) }
     val groupOf = remember(groups) { groupOfJourney(groups) }
@@ -298,54 +309,86 @@ private fun ResultsWithMap(
         if (card != null) listState.animateScrollToItem(1 + notices.size + card)
     }
     if (routes.isEmpty()) {
-        JourneyResultsList(state.journeys, groups, list, legDisruptions, colors, highlighted, listState, onJourneyClick, Modifier.fillMaxSize())
+        JourneyResultsList(state.journeys, groups, list, legDisruptions, highlighted, listState, onJourneyClick, Modifier.fillMaxSize())
         return
     }
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val sheetHeight = maxHeight * RESULTS_SHEET_FRACTION
-        val scaffoldState = rememberBottomSheetScaffoldState(
-            bottomSheetState = rememberStandardBottomSheetState(initialValue = SheetValue.Expanded),
-        )
+        val density = LocalDensity.current
+        val scope = rememberCoroutineScope()
+        val sheetState = remember {
+            AnchoredDraggableState(
+                initialValue = ResultsSheetValue.Expanded,
+                positionalThreshold = { distance -> distance / 2 },
+                velocityThreshold = { with(density) { 125.dp.toPx() } },
+                snapAnimationSpec = tween(),
+                decayAnimationSpec = exponentialDecay(),
+            )
+        }
+        // Anchors = the sheet's top: open over sheetHeight, or down to its strip.
+        val fullPx = with(density) { maxHeight.toPx() }
+        val expandedTop = fullPx - with(density) { sheetHeight.toPx() }
+        val collapsedTop = fullPx - with(density) { RESULTS_SHEET_STRIP_HEIGHT.toPx() }
+        SideEffect {
+            sheetState.updateAnchors(
+                DraggableAnchors {
+                    ResultsSheetValue.Expanded at expandedTop
+                    ResultsSheetValue.Collapsed at collapsedTop
+                },
+            )
+        }
         // The strip (highlighted journey or count + hint) only when the sheet is down to its peek:
         // pinned above the open list it cut the cards.
-        val collapsed = scaffoldState.bottomSheetState.targetValue == SheetValue.PartiallyExpanded
-        BottomSheetScaffold(
-            scaffoldState = scaffoldState,
-            sheetPeekHeight = RESULTS_SHEET_STRIP_HEIGHT,
-            sheetDragHandle = { SheetHandle() },
-            sheetContent = {
-                // A fixed height: "expanded" = this much of the screen, the map stays visible above.
-                Column(modifier = Modifier.fillMaxWidth().height(sheetHeight - SHEET_HANDLE_HEIGHT)) {
-                    if (collapsed) {
-                        ResultsSheetHeader(
-                            journey = highlighted?.let(state.journeys::get),
-                            accentColor = highlighted?.let(colors::get),
-                            journeyCount = groups.size,
-                            onClick = { highlighted?.let(onJourneyClick) },
-                        )
-                    }
-                    JourneyResultsList(
-                        state.journeys, groups, list, legDisruptions, colors, highlighted, listState, onJourneyClick,
-                        Modifier.fillMaxWidth().weight(1f),
-                    )
-                }
+        val collapsed = sheetState.targetValue == ResultsSheetValue.Collapsed
+        ItineraryOptionsMap(
+            routes = routes,
+            highlighted = highlighted?.let(routeOf::get),
+            bottomInset = sheetHeight,
+            onRouteTap = { r ->
+                // Keep the highlighted journey when its route is tapped again; else the route's first.
+                val keep = highlighted != null && r != null && routeOf[highlighted] == r
+                onHighlight(if (keep) highlighted else r?.let { routes[it].journeyIndices.first() })
             },
             modifier = Modifier.fillMaxSize(),
+        )
+        Surface(
+            shape = BottomSheetDefaults.ExpandedShape,
+            color = BottomSheetDefaults.ContainerColor,
+            shadowElevation = BottomSheetDefaults.Elevation,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(sheetHeight)
+                .offset { IntOffset(0, (if (sheetState.offset.isNaN()) expandedTop else sheetState.offset).roundToInt()) },
         ) {
-            ItineraryOptionsMap(
-                routes = routes,
-                highlighted = highlighted?.let(routeOf::get),
-                bottomInset = sheetHeight,
-                onRouteTap = { r ->
-                    // Keep the highlighted journey when its route is tapped again; else the route's first.
-                    val keep = highlighted != null && r != null && routeOf[highlighted] == r
-                    onHighlight(if (keep) highlighted else r?.let { routes[it].journeyIndices.first() })
-                },
-                modifier = Modifier.fillMaxSize(),
-            )
+            // A fixed height: "expanded" = this much of the screen, the map stays visible above.
+            Column(modifier = Modifier.fillMaxSize()) {
+                SheetHandle(
+                    modifier = Modifier
+                        .anchoredDraggable(sheetState, Orientation.Vertical)
+                        .clickable(onClickLabel = if (collapsed) "Agrandir la liste" else "Réduire la liste") {
+                            scope.launch {
+                                sheetState.animateTo(if (collapsed) ResultsSheetValue.Expanded else ResultsSheetValue.Collapsed)
+                            }
+                        },
+                )
+                if (collapsed) {
+                    ResultsSheetHeader(
+                        journey = highlighted?.let(state.journeys::get),
+                        journeyCount = groups.size,
+                        onClick = { highlighted?.let(onJourneyClick) },
+                    )
+                }
+                JourneyResultsList(
+                    state.journeys, groups, list, legDisruptions, highlighted, listState, onJourneyClick,
+                    Modifier.fillMaxWidth().weight(1f),
+                )
+            }
         }
     }
 }
+
+/** Where the results sheet rests: open over [RESULTS_SHEET_FRACTION] of the screen, or down to its strip. */
+private enum class ResultsSheetValue { Expanded, Collapsed }
 
 /** Share of the screen the results sheet covers when open. */
 private const val RESULTS_SHEET_FRACTION = 0.55f
@@ -360,7 +403,6 @@ private val RESULTS_SHEET_STRIP_HEIGHT = SHEET_HANDLE_HEIGHT + SHEET_HEADER_HEIG
 @Composable
 private fun ResultsSheetHeader(
     journey: Journey?,
-    accentColor: Color?,
     journeyCount: Int,
     onClick: () -> Unit,
 ) {
@@ -386,12 +428,7 @@ private fun ResultsSheetHeader(
             }
             return@Row
         }
-        Box(
-            modifier = Modifier
-                .size(width = 6.dp, height = 48.dp)
-                .background(accentColor ?: MaterialTheme.colorScheme.primary, RoundedCornerShape(3.dp)),
-        )
-        Column(modifier = Modifier.weight(1f).padding(start = 12.dp)) {
+        Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = "${formatClockTime(journey.departureTime)} – ${formatClockTime(journey.arrivalTime)} · " +
                     formatJourneyDuration(journey.totalDurationSeconds),
@@ -419,7 +456,6 @@ private fun JourneyResultsList(
     groups: List<ResultGroup>,
     list: ResultsListModel,
     legDisruptions: Map<JourneySection.Transit, List<Disruption>>,
-    colors: Map<Int, Color>,
     highlighted: Int?,
     listState: LazyListState,
     onJourneyClick: (Int) -> Unit,
@@ -464,7 +500,6 @@ private fun JourneyResultsList(
                 journey = journeys[shown],
                 onClick = { onJourneyClick(shown) },
                 legDisruptions = legDisruptions,
-                accentColor = colors[shown],
                 highlighted = highlighted != null && highlighted in group.journeyIndices,
                 departures = group.departures,
                 onDepartureClick = onJourneyClick,

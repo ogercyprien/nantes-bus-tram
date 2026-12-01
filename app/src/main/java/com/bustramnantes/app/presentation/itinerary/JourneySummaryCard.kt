@@ -1,11 +1,6 @@
 package com.bustramnantes.app.presentation.itinerary
 
-import androidx.compose.ui.graphics.Color
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.IntrinsicSize
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.background
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -57,9 +52,8 @@ import com.bustramnantes.app.presentation.common.components.LineBadge
 import com.bustramnantes.app.presentation.common.components.LineBadgeSize
 
 /**
- * One card of the results list (a whole route, [ResultGroup]), on an [AppCard] with the route's
- * colour as a 6 dp bar on the left ([accentColor], the same colour as its line on the results map)
- * and a 2 dp border in it when that route is highlighted:
+ * One card of the results list (a whole route, [ResultGroup]), on an [AppCard] with a 2 dp border in
+ * the primary colour when that route is highlighted on the results map:
  * 1. "17:41 → 17:51" in large, the duration on the right;
  * 2. the legs: badges, walk icons with their minutes, chevrons between them ([ModeSequenceRow]);
  * 3. "De Commerce · direct · 3 min de marche" ([cardSummaryLine]), plus the arrive-by margin
@@ -74,7 +68,6 @@ fun JourneySummaryCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     legDisruptions: Map<JourneySection.Transit, List<Disruption>> = emptyMap(),
-    accentColor: Color? = null,
     highlighted: Boolean = false,
     departures: RideDepartures? = firstRideDepartures(journey.sections),
     onDepartureClick: ((journeyIndex: Int) -> Unit)? = null,
@@ -85,16 +78,13 @@ fun JourneySummaryCard(
     AppCard(
         onClick = onClick,
         modifier = modifier.fillMaxWidth(),
-        border = if (highlighted && accentColor != null) {
-            BorderStroke(2.dp, accentColor)
+        border = if (highlighted) {
+            BorderStroke(2.dp, MaterialTheme.colorScheme.primary)
         } else {
             BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
         },
     ) {
         Row(modifier = Modifier.height(IntrinsicSize.Min)) {
-            if (accentColor != null) {
-                Box(modifier = Modifier.width(6.dp).fillMaxHeight().background(accentColor))
-            }
             Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                     Text(

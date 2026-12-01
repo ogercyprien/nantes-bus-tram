@@ -224,10 +224,10 @@ class ScreenshotTest {
         Column(modifier = Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             ResultsCountLine("2 itinéraires · du plus tardif au plus tôt", checking = false, sort = ItinerarySort.LATEST_DEPARTURE, sorts = sortsFor(true), onSort = {})
             JourneySummaryCard(
-                journey = ResultatsScreenshots.direct, onClick = {}, accentColor = androidx.compose.ui.graphics.Color(0xFF1E6FD9), highlighted = true,
+                journey = ResultatsScreenshots.direct, onClick = {}, highlighted = true,
                 departures = ResultatsScreenshots.directRuns, onDepartureClick = {}, arrivalNote = "arrivée 6 min avant l'heure demandée", arriveBy = true,
             )
-            JourneySummaryCard(journey = ResultatsScreenshots.transfer, onClick = {}, accentColor = androidx.compose.ui.graphics.Color(0xFFE8590C))
+            JourneySummaryCard(journey = ResultatsScreenshots.transfer, onClick = {})
         }
     }
 

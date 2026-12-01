@@ -27,8 +27,8 @@ import org.maplibre.geojson.MultiLineString
 import kotlin.math.roundToInt
 
 /**
- * Every route of the results list on one map, each in its own colour ([OptionRoute.color], the bar on
- * its cards), side by side where they share a path ([OptionLanes]). With a [highlighted] route, it is
+ * Every route of the results list on one map, its rides in their line colours (the lines it takes, at a
+ * glance), side by side where they share a path ([OptionLanes]). With a [highlighted] route, it is
  * drawn wider and on top and the others fade. Tapping a route's line calls [onRouteTap] with its
  * index - the line closest to the finger, so each lane of a shared stretch can be picked - tapping
  * elsewhere with null. The highlighted route also shows where to board and alight, at the exact

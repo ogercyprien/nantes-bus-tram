@@ -235,9 +235,12 @@ timetable. Real time = SIRI + GTFS-RT only. Since 2026-11 not even the plan-app 
   The shared image draws the same timeline expanded. Bubbles: "Montez ici" / "Descendez ici" both
   dark. Detail mode has no top bar: a floating back button over the map (`JourneyDetailScreen.kt`).
 - **Results map**: the results list sits in a non-modal sheet (opens at 55 % of the screen, collapses
-  to a strip showing the highlighted journey - tap it for the detail) over `ItineraryOptionsMap`:
-  journeys are grouped by route (`optionRoutes`: same lines between the same stops = one line on the
-  map), each route in an `OPTION_COLORS` colour (its rides drawn in it, walks grey: the colour of the bar on its cards; the journey detail map keeps line colours). Routes sharing a path are
+  to a strip showing the highlighted journey - tap it for the detail) over `ItineraryOptionsMap`.
+  The sheet moves **only by its handle** (drag, or tap to toggle; an `AnchoredDraggableState`, not a
+  `BottomSheetScaffold`, whose nested scroll let list flings collapse it). Journeys are grouped by
+  route (`optionRoutes`: same lines between the same stops = one line on the map), rides drawn in
+  their **line colours** (the lines a route takes, at a glance), walks grey; the cards carry no
+  route colour (highlighted card = primary border). Routes sharing a path are
   drawn **side by side** (`OptionLanes`, after LOOM - Bast/Brosi/Storandt): bundles within one lane at
   the map's scale with the same heading, 6 dp lanes, one global lane order searched exhaustively
   (≤ 7 routes) minimising join/leave crossings then keeping routes that share most next to each
