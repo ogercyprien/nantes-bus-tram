@@ -29,7 +29,19 @@ class RealNetworkBenchmarkTest {
         // Stops on the frequent network (tram, Busway, Chronobus): random stops on school/shuttle lines
         // legitimately have no service for hours (e.g. LCE at Clépettre on a weekday afternoon).
         val frequent = setOf("1", "2", "3", "4", "5") + (1..20).map { "C$it" }
-        val served = net.stopPlaces.indices.filter { sp -> net.servedRoutes(sp).any { net.routes[it.route].shortName in frequent } }
+        // ... and with a frequent-line trip on the test day: a publication can carry a temporary stop
+        // used for a single day (2026-11-30's had a second Cité des Congrès for 2026-12-01 only).
+        val day = net.dayIndex(date)
+        val activeQuays = HashSet<Int>()
+        for ((p, pattern) in net.patterns.withIndex()) {
+            if (net.routes[pattern.route].shortName !in frequent) continue
+            if ((net.patternTripStart[p] until net.patternTripStart[p + 1]).any { net.isTripActive(it, day) }) {
+                pattern.quays.forEach { activeQuays += it }
+            }
+        }
+        val served = net.stopPlaces.indices.filter { sp ->
+            net.servedRoutes(sp).any { net.routes[it.route].shortName in frequent } && net.stopPlaces[sp].quays.any { it in activeQuays }
+        }
         fun quays(sp: Int) = net.stopPlaces[sp].quays.map { AccessPoint(it, 0) }
         // Warm-up (day tables, JIT).
         router.departAfter(quays(served[0]), quays(served[1]), date.atTime(8, 0).atZone(ZoneId.of("Europe/Paris")).toEpochSecond())

@@ -96,11 +96,15 @@ class LineMapRegressionTest {
         }
     }
 
-    /** Toutes Joies: 26 and C8 stop 220 m apart on two streets, one marker each from z13. */
+    /**
+     * Toutes Joies: 26 and C8 stop 220 m apart on two streets, one marker each from z13. At z12 one
+     * marker (2026-10-09 publication) or two (2026-11-30's, each by its own quay): the merge there
+     * depends on where the corridors snap, so both are accepted.
+     */
     @Test
     fun `toutes joies gets a marker per direction`() {
         val id = stop("Toutes Joies").id
-        assertEquals(1, set.layouts.getValue(12).stops.count { it.stopId == id })
+        assertTrue(set.layouts.getValue(12).stops.count { it.stopId == id } in 1..2)
         for (z in 13..15) assertEquals("z$z", 2, set.layouts.getValue(z).stops.count { it.stopId == id })
     }
 

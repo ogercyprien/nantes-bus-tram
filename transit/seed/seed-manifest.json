@@ -1,15 +1,15 @@
 {
     "about": "The bundled seed files are compiled from these inputs by `./gradlew :transit:buildSeed` (transit/src/main/kotlin/com/bustramnantes/transit/tools/SeedBuild.kt); `./gradlew :transit:verifySeed` downloads the archived inputs, rebuilds and checks every output byte for byte.",
-    "archive": "https://github.com/ogercyprien/nantes-bus-tram/releases/tag/seed-af87917d7519",
-    "archiveDownload": "https://github.com/ogercyprien/nantes-bus-tram/releases/download/seed-af87917d7519/",
-    "feedId": "0cc0469a72de54ee045cb66d1a21de9e",
-    "networkValidity": "2026-10-09..2027-01-09",
+    "archive": "https://github.com/ogercyprien/nantes-bus-tram/releases/tag/seed-2d507fe319b2",
+    "archiveDownload": "https://github.com/ogercyprien/nantes-bus-tram/releases/download/seed-2d507fe319b2/",
+    "feedId": "0cc0469a72de54ee045cb66d1a21de9e_2026-11-30_2027-02-28",
+    "networkValidity": "2026-11-30..2027-02-28",
     "inputs": [
         {
             "role": "gtfs",
-            "file": "0cc0469a72de54ee045cb66d1a21de9e.zip",
-            "sha256": "ab9ae9a8b5eeacb6d83434ed481b9d020c1337c476a02d9b7c2eee8f035917a8",
-            "size": 26084691,
+            "file": "0cc0469a72de54ee045cb66d1a21de9e_2026-11-30_2027-02-28.zip",
+            "sha256": "df4113de7efc94ad4f31c3ab05cd5e7501c28ca827bff5e85c1abd89357d0c52",
+            "size": 22192734,
             "archived": true,
             "source": "data.nantesmetropole.fr dataset 244400404_transports_commun_naolib_nantes_metropole_gtfs (Nantes Métropole / Naolib, Licence Ouverte v2.0); the file name is its feed id"
         },
@@ -23,9 +23,9 @@
         },
         {
             "role": "trains",
-            "file": "sncf-gtfs-2026-11-09.zip",
-            "sha256": "eab267e1ce83b450db241976b7b28c7d9cc6b9057fbc0974584c76bccf1e6d49",
-            "size": 5512759,
+            "file": "sncf-gtfs-2026-11-30.zip",
+            "sha256": "021dd11357aaa049e460dc4a8e48433c1293131b8eeaf3e145e0c821b8931b72",
+            "size": 5967048,
             "archived": true,
             "source": "transport.data.gouv.fr dataset horaires-sncf, https://eu.ftp.opendatasoft.com/sncf/plandata/Export_OpenData_SNCF_GTFS_NewTripId.zip (SNCF, ODbL 1.0); the file name carries its feed_version"
         },
@@ -46,8 +46,8 @@
         },
         {
             "file": "app/src/main/assets/seed/network.bin",
-            "sha256": "229a36b814449019131eaac55ee9ce20248bd6fc289adb634c5c42e4d957afa4",
-            "size": 493194
+            "sha256": "0951a4b02f88d0563ee08b22368f1f6aed2cf8e16215dd1f325be5a1229b549c",
+            "size": 481417
         },
         {
             "file": "app/src/main/assets/seed/bacs_de_loire.zip",
@@ -56,13 +56,13 @@
         },
         {
             "file": "app/src/main/assets/seed/sncf_trains.zip",
-            "sha256": "e2c43a8c9c53f7e83441219a9e08c051ba7a49a8d354ad9aececb0b856ef88b0",
-            "size": 32162
+            "sha256": "aa4cbb1144627eb877912d177e3a51d315f52fc513c94eb138a1eec1bf579d20",
+            "size": 42228
         },
         {
             "file": "app/src/main/assets/seed/line_map.bin",
-            "sha256": "30c483ab86f6d6a8dce1eb13e38cddaf4798e25ceb2ca84a972aa0cde30b0b3b",
-            "size": 185497
+            "sha256": "9ce85b2ba1096825d84c5896c174ebcf21647f83e6d21b159e51f73eaf9e4589",
+            "size": 182793
         }
     ]
 }

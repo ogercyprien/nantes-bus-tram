@@ -42,10 +42,15 @@ class BoardingQuaysTest {
     @Test
     fun `Breteche - the two C6 directions board far apart`() {
         val quays = quaysAt("Bretéché")
-        val there = boarding(quays, "C6", "0").single()
-        val back = boarding(quays, "C6", "1").single()
-        assertNotEquals(there, back)
-        assertTrue("${distance(there, back)} m", distance(there, back) > 50)
+        // Every quay of one direction far from every quay of the other: a publication can add a
+        // temporary quay for a day (2026-11-30's had a third C6 one, on 2026-12-01 only).
+        val there = boarding(quays, "C6", "0")
+        val back = boarding(quays, "C6", "1")
+        assertTrue(there.isNotEmpty() && back.isNotEmpty())
+        for (a in there) for (b in back) {
+            assertNotEquals(a, b)
+            assertTrue("${distance(a, b)} m", distance(a, b) > 50)
+        }
     }
 
     @Test
