@@ -73,3 +73,15 @@ tasks.register<JavaExec>("verifySeed") {
     )
     maxHeapSize = "3g"
 }
+
+tasks.register<JavaExec>("seedStatus") {
+    group = "transit"
+    description = "Compares the current GTFS publication with the seed's (-Pout=file appends key=value lines, e.g. \$GITHUB_OUTPUT)."
+    classpath = sourceSets["main"].runtimeClasspath
+    mainClass.set("com.bustramnantes.transit.tools.SeedBuildKt")
+    args(
+        "status",
+        "root=${rootDir.path}",
+        "out=${providers.gradleProperty("out").getOrElse("")}",
+    )
+}

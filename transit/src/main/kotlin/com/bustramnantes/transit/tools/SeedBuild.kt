@@ -44,6 +44,10 @@ import java.security.MessageDigest
  * - `./gradlew :transit:verifySeed [-PseedInputs=dir]` downloads the archived inputs that are
  *   missing (to `build/seed-inputs/`), checks their sha256, rebuilds into `build/seed-verify/` and
  *   checks every output against the manifest and the committed files, byte for byte.
+ * - `./gradlew -q :transit:seedStatus [-Pout=file]` compares the current GTFS publication with the
+ *   seed's (`feedId` of the manifest) and writes `current=`, `seed=`, `stale=true|false`,
+ *   `validFrom=`, `validUntil=` lines (appended to `out`, e.g. `$GITHUB_OUTPUT`, else printed):
+ *   one API call, no download - what `.github/workflows/seed-refresh.yml` checks every day.
  *
  * Pipeline (the order matters - each step reads the previous one's output back from its file):
  * OSM extract -> walking graph ([WalkGraphBuilder]); SNCF GTFS -> its trains in the métropole
@@ -61,7 +65,8 @@ fun main(args: Array<String>) {
     when (args.firstOrNull()) {
         "build" -> buildSeed(layout, opts)
         "verify" -> verifySeed(layout, opts)
-        else -> error("usage: build|verify root=<dir> ...")
+        "status" -> seedStatus(layout, opts)
+        else -> error("usage: build|verify|status root=<dir> ...")
     }
 }
 
@@ -216,6 +221,27 @@ private fun buildSeed(layout: SeedLayout, opts: Map<String, String>) {
     println("wrote ${layout.relative(layout.manifest)}")
     println("Upload these to the GitHub release $tag (names unchanged), then commit the seed and the manifest:")
     for ((_, f) in archived) println("  ${f.path}")
+}
+
+/**
+ * Whether the seed is behind the current GTFS publication: its feed id is the publication key
+ * ([GtfsPublication.key], the file id + validity window - the file id alone is no change key).
+ * The SNCF and bacs feeds are not compared: the SNCF one is republished every day, and both are
+ * fetched again by the phone at each conversion.
+ */
+private fun seedStatus(layout: SeedLayout, opts: Map<String, String>) {
+    val seed = Json.parseToJsonElement(layout.manifest.readText()).jsonObject["feedId"]!!.jsonPrimitive.content
+    val feed = resolveFeed()
+    val current = GtfsPublication.key(feed.fileId, feed.validFrom, feed.validUntil)
+    val lines = listOf(
+        "current=$current",
+        "seed=$seed",
+        "stale=${current != seed}",
+        "validFrom=${feed.validFrom}",
+        "validUntil=${feed.validUntil}",
+    )
+    val out = opts["out"]?.takeIf { it.isNotBlank() }
+    if (out == null) lines.forEach(::println) else File(out).appendText(lines.joinToString("\n", postfix = "\n"))
 }
 
 private fun verifySeed(layout: SeedLayout, opts: Map<String, String>) {
