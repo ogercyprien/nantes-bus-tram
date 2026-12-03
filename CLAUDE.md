@@ -179,8 +179,9 @@ timetable. Real time = SIRI + GTFS-RT only. Since 2026-11 not even the plan-app 
   route's patterns are never scanned); `RideOptions`: `accessibleOnly` (board/alight only at quays,
   ride only trips, the GTFS marks accessible) and `maxTransferMeters`. ~5 ms/query on the real network.
   Waiting beats a useless detour: a vehicle reachable at several of its stops is boarded where you
-  can set off latest (bus time minus the walk to it: never walk to the stop behind to catch the bus
-  that passes yours), and the range keeps only the journeys no other one beats on departure, arrival
+  can set off latest for a first ride (bus time minus the walk to it: never walk to the stop behind
+  to catch the bus that passes yours), where the transfer walk is shortest after a ride (waiting at
+  Commerce rather than walking 300 m to Bouffay for the same tram), and the range keeps only the journeys no other one beats on departure, arrival
   and rides together (`nonDominated`: no ride to a terminus and back while a later search just waits
   for that bus). `ItineraryRegressionTest` (seed network) keeps the reported cases.
   Consecutive walks are one walk section (`mergedWalk` in `toJourney`): RAPTOR reaches the

@@ -90,4 +90,16 @@ class ItineraryRegressionTest {
             assertTrue(j.describe(), j.arrivalTime.epochSeconds == rides.last().arrivalTime.epochSeconds + lastWalk.durationSeconds)
         }
     }
+
+    @Test
+    fun `after a ride, the next one is caught at the nearest stop rather than walked along to`() {
+        // Off the 2 at Commerce, tram 1 boards at Commerce (108 m), not at Bouffay 319 m on, for the
+        // same tram a few minutes later.
+        val js = plan("La Chapelle Centre", "Berlin", LocalDateTime(2026, 12, 7, 21, 15))
+        val viaTram = js.mapNotNull { j ->
+            j.sections.filterIsInstance<JourneySection.Transit>().zipWithNext().firstOrNull { (a, b) -> a.lineNumber == "2" && b.lineNumber == "1" }
+        }
+        assertTrue(js.joinToString("\n") { it.describe() }, viaTram.isNotEmpty())
+        for ((two, one) in viaTram) assertTrue("${two.concernedStops.last().name} -> ${one.concernedStops.first().name}", one.concernedStops.first().name == two.concernedStops.last().name)
+    }
 }

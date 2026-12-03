@@ -114,7 +114,7 @@ fun nonDominated(journeys: Collection<RaptorJourney>): List<RaptorJourney> =
  *
  * Each search returns the Pareto set over (arrival, rides): a journey with more rides is kept only if
  * it arrives strictly earlier (or, arrive-by, leaves strictly later); a vehicle reachable at several
- * of its stops is boarded at the one that lets you set off latest. The range keeps the journeys no
+ * of its stops is boarded where you set off latest (first ride) or walk least (after a ride). The range keeps the journeys no
  * other one beats on departure, arrival and rides together ([nonDominated]).
  */
 class RaptorRouter(private val network: TransitNetwork, val walk: WalkModel = WalkModel()) {
@@ -266,15 +266,18 @@ class RaptorRouter(private val network: TransitNetwork, val walk: WalkModel = Wa
         var targetBest = INF
         val results = ArrayList<Pair<Int, Int>>() // (round, egress quay)
 
-        // The walk that ends at quay q's round-r label (access, or a walking transfer; 0 off a ride).
-        // When one vehicle can be boarded at several of its stops, it is boarded where the time
-        // before it is spent waiting rather than walking: the stop that lets you set off latest
-        // (bus time minus that walk). Scanning in stop order would otherwise board it at the
-        // first one reached - walking to the stop before yours to catch the bus that passes
-        // yours a minute later (or, arrive-by, getting off a stop early to walk the rest).
-        fun walkTo(r: Int, q: Int): Int = when {
-            r == 0 -> accessSecs[q]
-            viaTransfer[r][q] -> transferSecs[r][q]
+        // When one vehicle can be boarded at several of its stops, scanning in stop order would
+        // board it at the first one reached: walking to the stop behind yours to catch the bus that
+        // passes yours a minute later (or, arrive-by, getting off a stop early to walk the rest).
+        // It is boarded where this score, for the round-k boarding at quay q of a vehicle leaving at
+        // [departure], is highest. First ride: the stop that lets you set off latest (vehicle time
+        // minus the walk there) - the start is free, so less walking is also less waiting. After a
+        // ride: the shortest walking transfer to it - where you get off is already set, so a longer
+        // walk to a stop further along would only trade waiting for walking (Commerce's tram stop,
+        // not Bouffay's 300 m on, for the same tram).
+        fun boardingScore(k: Int, q: Int, departure: Int): Int = when {
+            k == 1 -> departure - accessSecs[q]
+            viaTransfer[k - 1][q] -> -transferSecs[k - 1][q]
             else -> 0
         }
 
@@ -302,7 +305,7 @@ class RaptorRouter(private val network: TransitNetwork, val walk: WalkModel = Wa
                 val n = quays.size
                 var inst = -1
                 var boardPos = -1
-                var boardLeave = Int.MIN_VALUE
+                var boardScore = Int.MIN_VALUE
                 for (pos in sp until n) {
                     val q = quays[pos]
                     if (inst >= 0 && (quayOk == null || quayOk[q])) {
@@ -320,10 +323,10 @@ class RaptorRouter(private val network: TransitNetwork, val walk: WalkModel = Wa
                     if (prev != INF && pos < n - 1 && (quayOk == null || quayOk[q]) && (inst < 0 || ready <= day.departure(p, inst, pos))) {
                         val next = day.earliestInstance(p, pos, ready, excludedInstances, restrictions.tripOk)
                         if (next >= 0) {
-                            val leave = day.departure(p, next, pos) - walkTo(k - 1, q)
-                            // An earlier vehicle, or the same one boarded where it lets you leave later.
-                            if (inst < 0 || day.departure(p, next, pos) < day.departure(p, inst, pos) || (next == inst && leave > boardLeave)) {
-                                inst = next; boardPos = pos; boardLeave = leave
+                            val score = boardingScore(k, q, day.departure(p, next, pos))
+                            // An earlier vehicle, or the same one boarded where it costs less walking or waiting.
+                            if (inst < 0 || day.departure(p, next, pos) < day.departure(p, inst, pos) || (next == inst && score > boardScore)) {
+                                inst = next; boardPos = pos; boardScore = score
                             }
                         }
                     }
