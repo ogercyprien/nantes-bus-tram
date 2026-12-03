@@ -5,8 +5,11 @@ import com.bustramnantes.app.domain.model.RecentSearch
 import com.bustramnantes.app.domain.util.LineDisplayOrder
 import com.bustramnantes.app.domain.model.RecentSearchType
 import com.bustramnantes.app.domain.usecase.search.StopSearchResult
+import com.bustramnantes.app.domain.util.fold
+import com.bustramnantes.app.domain.util.matchesSearch
 import com.bustramnantes.app.domain.util.normalizeForMatch
-import java.text.Normalizer
+import com.bustramnantes.app.domain.util.searchNeedles
+import com.bustramnantes.app.domain.util.searchText
 
 /** The result scope chips shown while typing: "Tout" · "Arrêts" · "Adresses". */
 enum class SearchScope(val label: String) {
@@ -21,12 +24,14 @@ const val LINES_UNDER_ALL = 4
 
 /**
  * The lines matching [query]: a short name equal to it or starting with it first ("c" → C1…C9,
- * "26" → 26), then (from three characters) the long names containing it, each part in [LineDisplayOrder] (trams first).
- * Accents and case ignored. Empty for a blank query.
+ * "26" → 26), then (from three characters) the long names containing it as the search compares
+ * names ([searchNeedles]: "st blaise" finds 112 "St Blaise - Savarières"), each part in
+ * [LineDisplayOrder] (trams first). Accents and case ignored. Empty for a blank query.
  */
 fun searchLines(lines: List<Line>, query: String): List<Line> {
     val q = normalizeForMatch(query)
-    if (q.isEmpty()) return emptyList()
+    val needles = searchNeedles(query)
+    if (q.isEmpty() || needles.isEmpty()) return emptyList()
     val byName = lines.filter { normalizeForMatch(it.shortName).startsWith(q) }.sortedWith(
         compareBy<Line> { normalizeForMatch(it.shortName) != q }.then(LineDisplayOrder),
     )
@@ -34,7 +39,7 @@ fun searchLines(lines: List<Line>, query: String): List<Line> {
     val byLongName = if (q.length < 3) {
         emptyList()
     } else {
-        lines.filter { it !in byName && normalizeForMatch(it.longName).contains(q) }.sortedWith(LineDisplayOrder)
+        lines.filter { it !in byName && matchesSearch(searchText(it.longName), needles) }.sortedWith(LineDisplayOrder)
     }
     return byName + byLongName
 }
@@ -76,35 +81,20 @@ fun recentsNotFavorite(entries: List<RecentEntry>, favoriteStopIds: Set<String>,
 
 /**
  * The parts of [name] to draw in bold for [query]: every occurrence of the query, compared as the
- * search compares names ([normalizeForMatch]: accents, case and runs of spaces ignored), mapped back
- * to [name]'s own characters - "commer" marks "Commer" in "Commerce", "hotel" marks "Hôtel".
- * Empty for a blank query or no occurrence. Ranges are inclusive, in order, never overlapping.
+ * search compares names ([searchNeedles]: accents, case, word breaks and abbreviations), mapped back
+ * to [name]'s own characters - "commer" marks "Commer" in "Commerce", "hotel" marks "Hôtel",
+ * "saint jean" marks "St-Jean". Empty for a blank query or no occurrence. Ranges are inclusive, in
+ * order, never overlapping.
  */
 fun highlightRanges(name: String, query: String): List<IntRange> {
-    val needle = normalizeForMatch(query)
-    if (needle.isEmpty()) return emptyList()
-    // The folded name, and for each of its characters the index of the original one it came from.
-    val folded = StringBuilder()
-    val origin = ArrayList<Int>()
-    name.forEachIndexed { index, char ->
-        if (char.isWhitespace()) {
-            if (folded.isNotEmpty() && folded.last() != ' ') {
-                folded.append(' ')
-                origin += index
-            }
-        } else {
-            val plain = Normalizer.normalize(char.toString(), Normalizer.Form.NFD)
-                .replace(COMBINING_MARKS, "")
-                .lowercase()
-            plain.forEach { folded.append(it); origin += index }
-        }
-    }
+    val folded = fold(name)
+    val needle = searchNeedles(query).firstOrNull { folded.text.contains(it) } ?: return emptyList()
     val ranges = mutableListOf<IntRange>()
     var from = 0
     while (true) {
-        val at = folded.indexOf(needle, from)
+        val at = folded.text.indexOf(needle, from)
         if (at < 0) break
-        ranges += origin[at]..origin[at + needle.length - 1]
+        ranges += folded.origin[at]..folded.origin[at + needle.length - 1]
         from = at + needle.length
     }
     return ranges
@@ -131,7 +121,6 @@ fun splitAddressLabel(label: String, city: String): Pair<String, String> {
     return trimmed to city
 }
 
-private val COMBINING_MARKS = "\\p{Mn}+".toRegex()
 
 /** " 44000 Nantes" / " 44400 Rezé" at the end of a label. */
 private val POSTCODE_TAIL = "\\s\\d{5}\\s+\\S.*$".toRegex()

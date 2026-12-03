@@ -25,6 +25,16 @@ class HighlightRangesTest {
     }
 
     @Test
+    fun `St and Saint, hyphens and spaces match, the name's own spelling is marked`() {
+        assertEquals(listOf(0..6), highlightRanges("St-Jean-Baptiste de la Salle", "saint jean"))
+        assertEquals(listOf(0..6), highlightRanges("St-Jean-Baptiste de la Salle", "St Jean"))
+        assertEquals(listOf(10..20), highlightRanges("Mairie de St-Herblain", "saint-herblain"))
+        assertEquals(listOf(0..9), highlightRanges("Rond-Point de Paris", "rdpt"))
+        // Half typed: "st" marks the "St" of "Stade" as typed.
+        assertEquals(listOf(0..1), highlightRanges("Stade", "st"))
+    }
+
+    @Test
     fun `every occurrence is marked, in order`() {
         assertEquals(listOf(0..1, 3..4), highlightRanges("La La", "la"))
         assertEquals(listOf(0..1, 2..3), highlightRanges("Lala", "la"))

@@ -435,6 +435,12 @@ changing a rule, and keep it in step with the code.**
 ## Stops (search / merge)
 - **Search is accent-insensitive**: `normalizeForMatch` (NFD + strip marks + lowercase) on names,
   filtered in memory over a per-network index (substring). Itinerary fields share this path.
+  The search compares **search texts** (`domain/util/SearchText.kt`: `searchText`, `searchNeedles`,
+  used by stop search, `searchLines`' long names and `highlightRanges`): any non-letter/digit is a
+  word break ("St-Jean" = "St  Jean", `’` = `'`), and the abbreviations the names use stand for their
+  word, whole words only: St = Saint, Ste = Sainte, Bd/Bvd = Boulevard, Rd Pt/Rdpt = Rond-Point,
+  Av, Pl, Rte. A query's last word may be half typed ("st" finds Stade and St-Jacques).
+  `normalizeForMatch` itself stays as it was: it is name *equality* (merging, re-keying, directions).
 - **Same-name StopPlaces ≤ 150 m apart merge into one marker** (`mergeDuplicateStops`; representative =
   most lines). `Stop.memberIds` lists every member: departures/served lines/timetables use all their
   quays, favorites on any member belong to the stop, and `getStopById` resolves member ids too. Far-apart same-name stops (two "Jean Jaurès", ~9 km) stay separate.

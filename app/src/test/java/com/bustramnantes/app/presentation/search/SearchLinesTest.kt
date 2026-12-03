@@ -35,6 +35,13 @@ class SearchLinesTest {
     }
 
     @Test
+    fun `long names match the way stop names do`() {
+        val withSaints = lines + line("112", "St Blaise - Savarières") + line("95", "Bois St-Lys - Haluchère - Batignolles")
+        assertEquals(listOf("112"), searchLines(withSaints, "saint blaise").map { it.shortName })
+        assertEquals(listOf("95"), searchLines(withSaints, "Bois Saint Lys").map { it.shortName })
+    }
+
+    @Test
     fun `Tout shows four lines, Lignes all, pick mode none`() {
         val state = SearchUiState(query = "c", lineResults = lines.take(5))
         assertEquals(LINES_UNDER_ALL, state.visibleLines.size)

@@ -7,7 +7,10 @@ import com.bustramnantes.app.domain.model.Stop
 import com.bustramnantes.app.domain.model.BoardingQuay
 import com.bustramnantes.app.domain.model.StopQuay
 import com.bustramnantes.app.domain.repository.StopRepository
+import com.bustramnantes.app.domain.util.matchesSearch
 import com.bustramnantes.app.domain.util.normalizeForMatch
+import com.bustramnantes.app.domain.util.searchNeedles
+import com.bustramnantes.app.domain.util.searchText
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.flow.Flow
@@ -38,13 +41,13 @@ class StopRepositoryImpl @Inject constructor(
     override fun observeStops(): Flow<List<Stop>> = networkRepository.indexes.map { it.stops }
 
     override suspend fun searchStops(query: String, userLat: Double?, userLon: Double?): List<Stop> {
-        // Accent-insensitive substring match ("aerop" -> "Aéroport", "leon jost" -> "Léon Jost").
-        val normalizedQuery = normalizeForMatch(query)
+        // Substring of the search text ("aerop" -> "Aéroport", "st jean" -> "St-Jean-Baptiste…").
+        val needles = searchNeedles(query)
         val index = searchIndex()
-        val matches = if (normalizedQuery.isBlank()) {
+        val matches = if (needles.isEmpty()) {
             index.entries.map { it.stop }
         } else {
-            index.entries.filter { entry -> entry.searchKeys.any { it.contains(normalizedQuery) } }.map { it.stop }
+            index.entries.filter { entry -> entry.searchKeys.any { matchesSearch(it, needles) } }.map { it.stop }
         }
         return if (userLat != null && userLon != null && isWithinNantesArea(userLat, userLon)) {
             matches.sortedBy { haversineDistanceMeters(userLat, userLon, it.lat, it.lon) }
@@ -80,12 +83,12 @@ class StopRepositoryImpl @Inject constructor(
     override suspend fun getStopsCacheTimestamp(): Long? = networkRepository.installedAt()
 }
 
-/** Per-network search index: every stop with every accent-folded label it can be found by. */
+/** Per-network search index: every stop with the [searchText] of every label it can be found by. */
 private class SearchIndex(val source: NetworkIndex) {
     val entries: List<IndexedStop> = source.stops.map { stop ->
         IndexedStop(
             stop = stop,
-            searchKeys = listOf(normalizeForMatch(stop.name)),
+            searchKeys = listOf(searchText(stop.name)),
         )
     }
 }
