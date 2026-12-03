@@ -1,0 +1,54 @@
+# Releases the app when a pull request labelled `release` is merged into master.
+#
+# The pull request carries the release itself: the versionCode / versionName bump in
+# app/build.gradle.kts and the changelogs (seed-refresh.yml writes them for a seed pull request).
+# This workflow only checks them (.github/scripts/check-changelogs.sh, and no tag v<versionName>
+# yet: a forgotten bump fails here instead of overwriting a release), tags the merge commit
+# `v<versionName>` and starts release.yml on that tag, which tests, builds, signs and publishes.
+#
+# release.yml is started explicitly because a tag pushed with the workflow token starts no workflow
+# (GitHub's guard against loops); a workflow_dispatch is the exception. If release.yml then fails,
+# fix on master, delete the tag and push it again by hand (or bump the version in a new pull request).
+name: Release on merge
+
+on:
+  pull_request:
+    types: [closed]
+    branches: [master]
+
+permissions: {}
+
+jobs:
+  tag:
+    if: github.event.pull_request.merged == true && contains(github.event.pull_request.labels.*.name, 'release')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write # create the tag
+      actions: write  # start release.yml
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # ratchet:actions/checkout@v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.merge_commit_sha }}
+          persist-credentials: false
+
+      - name: Check the version and its changelogs
+        id: version
+        run: |
+          version="$(.github/scripts/check-changelogs.sh)"
+          echo "tag=v$version" >> "$GITHUB_OUTPUT"
+
+      - name: Tag the merge commit and start the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ steps.version.outputs.tag }}
+          SHA: ${{ github.event.pull_request.merge_commit_sha }}
+        run: |
+          if gh api "repos/$GH_REPO/git/ref/tags/$TAG" >/dev/null 2>&1; then
+            echo "::error::$TAG already exists: bump versionCode and versionName in app/build.gradle.kts"
+            exit 1
+          fi
+          gh api "repos/$GH_REPO/git/refs" -f ref="refs/tags/$TAG" -f sha="$SHA" >/dev/null
+          gh workflow run release.yml --ref "$TAG"
+          echo "::notice::Tagged $SHA as $TAG and started release.yml"

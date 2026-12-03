@@ -125,6 +125,13 @@ which builds that ABI alone - byte-identical to the split build's APK) and insta
 versionCode a device accepts, hence arm64-v8a > armeabi-v7a. The digits are `ABI_DIGITS` in
 `app/build.gradle.kts` and `VercodeOperation` in the recipe: change both together.
 
+**On merge.** A pull request labelled `release` (a seed refresh's are) is released when it is
+merged: it carries the version bump and the changelogs (step 1), and
+`.github/workflows/release-on-merge.yml` checks them, tags the merge commit `v<versionName>` (an
+existing tag fails it: bump the version) and starts `release.yml` on that tag (step 3).
+
+**By tag**, for changes committed straight to master:
+
 1. Bump `versionCode` and `versionName` in `app/build.gradle.kts`, add the changelog as
    `fastlane/metadata/android/{en-US,fr-FR}/changelogs/<versionCode * 10 + n>.txt` for n = 1, 3
    and 4 (the same text three times: F-Droid matches a changelog to each APK by its own
@@ -134,7 +141,8 @@ versionCode a device accepts, hence arm64-v8a > armeabi-v7a. The digits are `ABI
    (`fdroid/sign-release.sh`, key from the repository secrets) and publishes the GitHub release
    with them and the changelog. F-Droid picks the tag up on its own.
    Its actions are pinned to commit SHAs with [ratchet](https://github.com/sethvargo/ratchet)
-   (`ratchet lint` / `ratchet upgrade .github/workflows/release.yml`; the binary is not committed).
+   (`ratchet lint` / `ratchet upgrade .github/workflows/*.yml`; the binary is not committed), as are
+   every workflow's: the repository accepts only actions pinned to a full commit SHA.
 
 By hand instead: `KEYSTORE=/path/release.jks KEY_ALIAS=release fdroid/sign-release.sh`, then attach
 the four `app/build/outputs/apk/release/app-*-release.apk` it lists to the release under those
