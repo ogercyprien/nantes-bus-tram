@@ -1,0 +1,4 @@
+- Itineraries: you wait for the bus at your stop, no more walking to the stop before or riding to the terminus and back
+- Itineraries: from a stop, the stops nearby on foot count too, as from an address
+- Itineraries: no more two walks in a row, one walk along the streets
+- Search: St = Saint, hyphens and spaces alike (St-Jean, Saint Jean…), likewise Ste, Bd, Rd Pt, Av, Pl, Rte

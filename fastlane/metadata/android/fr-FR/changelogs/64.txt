@@ -1,0 +1,4 @@
+- Itinéraires : le bus est attendu à votre arrêt, plus de marche jusqu'à l'arrêt d'avant ni d'aller-retour jusqu'au terminus
+- Itinéraires : depuis un arrêt, les arrêts proches à pied comptent aussi, comme depuis une adresse
+- Itinéraires : plus de deux marches à la suite, une seule par la rue
+- Recherche : St = Saint, tirets et espaces équivalents (St-Jean, Saint Jean…), de même Ste, Bd, Rd Pt, Av, Pl, Rte
