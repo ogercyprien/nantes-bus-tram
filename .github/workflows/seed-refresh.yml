@@ -1,0 +1,262 @@
+# Rebuilds the bundled seed when Naolib publishes a new GTFS and opens a release pull request.
+#
+# Every day: `:transit:seedStatus` compares the current publication key (file id + validity window)
+# with the seed's `feedId` - one API call. When it changed, `:transit:buildSeed` rebuilds the five
+# seed files from scratch (current GTFS, bacs and SNCF GTFS; the OSM extract of the current seed,
+# downloaded from its archive and checked against the manifest's sha256, unless `osm_url` names a
+# newer one), the unit tests run, and the branch gets two commits: "Seed: …" and "Version x.y.z: …"
+# (versionCode + 1, the changelog of the new timetables - .github/scripts/bump-version-for-seed.sh).
+# The inputs are archived on the release `seed-<hash of the inputs>` that the new manifest names
+# (tagged on the seed commit, which keeps the old versionCode: F-Droid's tag scan sees nothing new
+# there), and a pull request labelled `release` is opened. Merging it releases the app
+# (release-on-merge.yml -> release.yml). Failing tests open it as a draft listing them: a
+# publication can break a test written against the old one (943ad9a); fix them on its branch.
+#
+# Nothing is done while a pull request labelled `seed` is open (the next run after it is merged or
+# closed picks up whatever is current then). The SNCF GTFS alone never triggers a rebuild (it is
+# republished every day; the phone fetches it again at each conversion anyway).
+#
+# Repository setting needed: Settings > Actions > General > "Allow GitHub Actions to create and
+# approve pull requests".
+#
+# Hardening as in release.yml: actions pinned with ratchet, no Gradle cache, the token reaches only
+# the steps that talk to GitHub (none runs Gradle), checkout does not persist it.
+name: Seed refresh
+
+on:
+  schedule:
+    - cron: '17 5 * * *'
+  workflow_dispatch:
+    inputs:
+      osm_url:
+        description: 'Newer OSM extract, a dated Geofabrik file (…/pays-de-la-loire-YYMMDD.osm.pbf); empty = the current seed''s'
+        required: false
+        default: ''
+      force:
+        description: 'Rebuild even if the GTFS publication is the seed''s'
+        type: boolean
+        default: false
+
+permissions: {}
+
+concurrency:
+  group: seed-refresh
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    permissions:
+      contents: write      # push the branch, create the seed-<hash> release
+      pull-requests: write # open the pull request
+      issues: write        # create the labels if missing
+    env:
+      GRADLE_OPTS: -Dorg.gradle.daemon=false
+      KOTLIN_IN_PROCESS: -Pkotlin.compiler.execution.strategy=in-process
+      OSM_URL: ${{ inputs.osm_url }}
+      FORCE: ${{ inputs.force }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # ratchet:actions/checkout@v7.0.1
+        with:
+          ref: master
+          persist-credentials: false
+
+      - uses: gradle/actions/wrapper-validation@8da46b539cd8fe6ab27ca75128919a18d757604c # ratchet:gradle/actions/wrapper-validation@v6.4.1
+
+      - uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # ratchet:actions/setup-java@v6.1.0
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Open seed pull request?
+        id: open
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          pr="$(gh pr list --state open --label seed --json number --jq '.[0].number // empty')"
+          if [ -n "$pr" ]; then
+            echo "::notice::Seed pull request #$pr is still open: nothing to do until it is merged or closed"
+          fi
+          echo "pr=$pr" >> "$GITHUB_OUTPUT"
+
+      - name: Compare the current GTFS publication with the seed's
+        id: status
+        if: steps.open.outputs.pr == ''
+        run: |
+          ./gradlew -q $KOTLIN_IN_PROCESS :transit:seedStatus -Pout="$GITHUB_OUTPUT"
+          cat "$GITHUB_OUTPUT"
+
+      - name: Decide
+        id: plan
+        if: steps.open.outputs.pr == ''
+        env:
+          STALE: ${{ steps.status.outputs.stale }}
+          SEED: ${{ steps.status.outputs.seed }}
+        run: |
+          if [ "$STALE" = true ] || [ "$FORCE" = true ] || [ -n "$OSM_URL" ]; then
+            echo "build=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::The seed is the current publication ($SEED)"
+          fi
+
+      - name: Fetch the OSM extract
+        id: osm
+        if: steps.plan.outputs.build == 'true'
+        run: |
+          dir="$RUNNER_TEMP/osm"
+          mkdir -p "$dir"
+          if [ -n "$OSM_URL" ]; then
+            # The walking graph stores the extract's file name: keep Geofabrik's dated name.
+            name="${OSM_URL##*/}"
+            if ! [[ "$name" =~ ^[a-z-]+-[0-9]{6}\.osm\.pbf$ ]]; then
+              echo "::error::osm_url must name a dated extract (pays-de-la-loire-YYMMDD.osm.pbf), not $name"
+              exit 1
+            fi
+            curl -fsSL --retry 3 -o "$dir/$name" "$OSM_URL"
+          else
+            manifest=transit/seed/seed-manifest.json
+            name="$(jq -r '.inputs[] | select(.role == "osm") | .file' "$manifest")"
+            sha="$(jq -r '.inputs[] | select(.role == "osm") | .sha256' "$manifest")"
+            curl -fsSL --retry 3 -o "$dir/$name" "$(jq -r .archiveDownload "$manifest")$name"
+            echo "$sha  $dir/$name" | sha256sum -c -
+          fi
+          echo "path=$dir/$name" >> "$GITHUB_OUTPUT"
+
+      - name: Build the seed
+        id: seed
+        if: steps.plan.outputs.build == 'true'
+        env:
+          OSM: ${{ steps.osm.outputs.path }}
+        run: |
+          before="$RUNNER_TEMP/manifest-before.json"
+          cp transit/seed/seed-manifest.json "$before"
+          ./gradlew $KOTLIN_IN_PROCESS :transit:buildSeed -Posm="$OSM"
+          if [ -z "$(git status --porcelain -- app/src/main/assets/seed transit/seed)" ]; then
+            echo "::notice::The rebuilt seed is identical to the committed one"
+            exit 0
+          fi
+          manifest=transit/seed/seed-manifest.json
+          {
+            echo "changed=true"
+            echo "tag=$(jq -r '.archive | sub(".*/"; "")' "$manifest")"
+            echo "feed=$(jq -r .feedId "$manifest")"
+            echo "from=$(jq -r '.networkValidity | split("..")[0]' "$manifest")"
+            echo "until=$(jq -r '.networkValidity | split("..")[1]' "$manifest")"
+            echo "trains=$(jq -r '.inputs[] | select(.role == "trains") | .file | ltrimstr("sncf-gtfs-") | rtrimstr(".zip")' "$manifest")"
+            echo "osm=$(jq -r '.inputs[] | select(.role == "osm") | .file' "$manifest")"
+            echo "old_osm=$(jq -r '.inputs[] | select(.role == "osm") | .file' "$before")"
+          } >> "$GITHUB_OUTPUT"
+          # Output sizes, before -> after, for the pull request.
+          jq -r --slurpfile old "$before" '.outputs[] as $o
+            | ($old[0].outputs[] | select(.file == $o.file) | .size) as $was
+            | "| `\($o.file | sub(".*/"; ""))` | \($was) | \($o.size) |"' "$manifest" > "$RUNNER_TEMP/sizes.md"
+
+      - name: Unit tests
+        id: tests
+        if: steps.seed.outputs.changed == 'true'
+        continue-on-error: true
+        run: ./gradlew $KOTLIN_IN_PROCESS --continue :transit:test :app:testDebugUnitTest
+
+      - name: List the failing tests
+        if: steps.seed.outputs.changed == 'true' && steps.tests.outcome != 'success'
+        run: |
+          # Test results are JUnit XML: one line per <testcase> holding a <failure> or <error>.
+          find . -path '*/build/test-results/*' -name '*.xml' -print0 \
+            | xargs -0 -r python3 -I -c '
+          import sys, xml.etree.ElementTree as ET
+          for path in sys.argv[1:]:
+              for case in ET.parse(path).getroot().iter("testcase"):
+                  bad = case.find("failure") if case.find("failure") is not None else case.find("error")
+                  if bad is not None:
+                      first = (bad.get("message") or "").strip().splitlines()[:1]
+                      print("- `%s` %s%s" % (case.get("classname", "").rsplit(".", 1)[-1], case.get("name"), (": " + first[0][:200]) if first else ""))
+          ' > "$RUNNER_TEMP/failures.md"
+          [ -s "$RUNNER_TEMP/failures.md" ] || echo "- the test tasks failed before running (see the workflow log)" > "$RUNNER_TEMP/failures.md"
+          cat "$RUNNER_TEMP/failures.md"
+
+      - name: Commit the seed and the version
+        id: commit
+        if: steps.seed.outputs.changed == 'true'
+        env:
+          FEED_FROM: ${{ steps.seed.outputs.from }}
+          FEED_UNTIL: ${{ steps.seed.outputs.until }}
+          TRAINS: ${{ steps.seed.outputs.trains }}
+          OSM_FILE: ${{ steps.seed.outputs.osm }}
+          OLD_OSM: ${{ steps.seed.outputs.old_osm }}
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git switch -c "seed/$GITHUB_RUN_ID"
+          message="Seed: the $FEED_FROM publication (valid until $FEED_UNTIL) and the SNCF timetable of $TRAINS"
+          if [ "$OSM_FILE" != "$OLD_OSM" ]; then message="$message, on the OSM extract ${OSM_FILE%.osm.pbf}"; fi
+          git add -- app/src/main/assets/seed transit/seed/seed-manifest.json
+          git commit -q -m "$message"
+          echo "seed_sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          version="$(.github/scripts/bump-version-for-seed.sh "$FEED_FROM" "$FEED_UNTIL")"
+          git add -- app/build.gradle.kts fastlane/metadata/android
+          git commit -q -m "Version $version: changelog for the timetables of the $FEED_FROM publication"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "branch=seed/$GITHUB_RUN_ID" >> "$GITHUB_OUTPUT"
+          git log --stat -2
+
+      - name: Push, archive the inputs and open the pull request
+        if: steps.seed.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ steps.seed.outputs.tag }}
+          FEED: ${{ steps.seed.outputs.feed }}
+          FEED_FROM: ${{ steps.seed.outputs.from }}
+          FEED_UNTIL: ${{ steps.seed.outputs.until }}
+          OLD_FEED: ${{ steps.status.outputs.seed }}
+          SEED_SHA: ${{ steps.commit.outputs.seed_sha }}
+          VERSION: ${{ steps.commit.outputs.version }}
+          BRANCH: ${{ steps.commit.outputs.branch }}
+          TESTS: ${{ steps.tests.outcome }}
+        run: |
+          auth="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          echo "::add-mask::$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          git -c http.extraheader="$auth" push -q "https://github.com/$GITHUB_REPOSITORY.git" "HEAD:refs/heads/$BRANCH"
+
+          # The inputs, names unchanged, on the release the new manifest names (verifySeed reads them there).
+          files=()
+          while read -r f; do files+=("build/seed-inputs/$f"); done \
+            < <(jq -r '.inputs[] | select(.archived) | .file' transit/seed/seed-manifest.json)
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "${files[@]}" --clobber
+          else
+            gh release create "$TAG" "${files[@]}" --target "$SEED_SHA" --latest=false --title "$TAG" \
+              --notes "Inputs of the seed of feed $FEED (transit/seed/seed-manifest.json): \`./gradlew :transit:verifySeed\` downloads them from here and rebuilds the seed byte for byte."
+          fi
+
+          gh label create seed --color 0E8A16 --description 'Seed refresh (seed-refresh.yml)' 2>/dev/null || true
+          gh label create release --color 1D76DB --description 'Merging releases the app (release-on-merge.yml)' 2>/dev/null || true
+
+          body="$RUNNER_TEMP/body.md"
+          {
+            echo "New Naolib GTFS publication: **$FEED_FROM .. $FEED_UNTIL** (feed \`$FEED\`, was \`$OLD_FEED\`)."
+            echo
+            echo "**Merging this releases v$VERSION** (label \`release\`: release-on-merge.yml tags \`v$VERSION\`, release.yml builds, signs and publishes it; F-Droid picks the tag up)."
+            echo
+            if [ "$TESTS" = success ]; then
+              echo "Unit tests (\`:transit:test :app:testDebugUnitTest\`): **passed** on this branch."
+            else
+              echo "Unit tests: **failed**, so this is a draft. Fix them on this branch, then mark it ready:"
+              echo
+              cat "$RUNNER_TEMP/failures.md"
+            fi
+            echo
+            echo "| Seed file | Before (bytes) | After (bytes) |"
+            echo "|---|---:|---:|"
+            cat "$RUNNER_TEMP/sizes.md"
+            echo
+            echo "Inputs archived on [$TAG](https://github.com/$GITHUB_REPOSITORY/releases/tag/$TAG). Built by [this run]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)."
+          } > "$body"
+
+          draft=()
+          [ "$TESTS" = success ] || draft=(--draft)
+          gh pr create --base master --head "$BRANCH" "${draft[@]}" --label seed --label release \
+            --title "Seed: the $FEED_FROM publication (valid until $FEED_UNTIL), version $VERSION" \
+            --body-file "$body"

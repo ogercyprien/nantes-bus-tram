@@ -27,6 +27,15 @@ transit core (GTFS converter, packed network, RAPTOR, SIRI/GTFS-RT parsing, boar
   `SeedManifestTest` checks the committed files against the manifest. Without `-Pgtfs` buildSeed
   downloads the current GTFS as `<publication key>.zip` (and the SNCF GTFS as `sncf-gtfs-<feed_version>.zip`). The F-Droid recipe `scanignore`s the seed
   files, pointing at the manifest (its scanner flags them as binaries).
+- **Seed refresh + release on merge (CI)**: `.github/workflows/seed-refresh.yml` runs daily;
+  `:transit:seedStatus` compares the current publication key with the manifest's `feedId`; when it
+  changed it rebuilds (same OSM extract unless `osm_url`), runs the tests, archives the inputs on
+  `seed-<hash>` and opens a PR (labels `seed` + `release`; commits "Seed: …" + "Version x.y.z: …"
+  from `.github/scripts/bump-version-for-seed.sh`; draft listing the failures when tests fail).
+  `release-on-merge.yml`: a merged `release` PR -> tag `v<versionName>` on the merge commit ->
+  `gh workflow run release.yml` on the tag (a tag pushed with the workflow token triggers nothing).
+  Changelog check shared: `.github/scripts/check-changelogs.sh`. Actions must be pinned to full SHAs
+  (repository setting).
 - Android SDK is at `~/android-sdk` (`local.properties` has `sdk.dir`). Java/gradle work out of the box.
 - **No emulator/device is available in this sandbox** — you cannot run the app. Verify via unit tests +
   compile, and look at screens with the **screenshot harness**: `./gradlew :app:testDebugUnitTest

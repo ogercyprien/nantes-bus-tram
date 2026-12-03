@@ -97,6 +97,15 @@ Geofabrik's dated extracts don't stay online. After a `buildSeed`, upload the fi
 `build/seed-inputs/` to that release (names unchanged) and commit the seed with its manifest -
 `SeedManifestTest` fails when the committed files and the manifest disagree.
 
+**Seed refresh.** `.github/workflows/seed-refresh.yml` does all of this every day when Naolib has
+published a new GTFS (`./gradlew -q :transit:seedStatus` compares the publication key with the
+seed's): it rebuilds the seed on the current seed's OSM extract (or the dated Geofabrik extract
+given as `osm_url` when started by hand), runs the unit tests, archives the inputs on the new
+`seed-<hash>` release and opens a pull request labelled `seed` and `release` with two commits, the
+seed and the version bump with its changelogs. Merging it releases the app (below). Failing tests
+open it as a draft listing them: a new publication can break a test written against the old one;
+fix them on its branch, then mark it ready. Nothing is done while a `seed` pull request is open.
+
 No API keys or `local.properties` secrets are required beyond `sdk.dir`: every network call is to a
 public, keyless endpoint.
 
