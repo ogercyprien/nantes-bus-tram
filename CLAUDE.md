@@ -178,6 +178,11 @@ timetable. Real time = SIRI + GTFS-RT only. Since 2026-11 not even the plan-app 
   ≤ 5 rides, service days D−1..D+1, trips and **routes** can be excluded (`excludedRoutes`: a banned
   route's patterns are never scanned); `RideOptions`: `accessibleOnly` (board/alight only at quays,
   ride only trips, the GTFS marks accessible) and `maxTransferMeters`. ~5 ms/query on the real network.
+  Waiting beats a useless detour: a vehicle reachable at several of its stops is boarded where you
+  can set off latest (bus time minus the walk to it: never walk to the stop behind to catch the bus
+  that passes yours), and the range keeps only the journeys no other one beats on departure, arrival
+  and rides together (`nonDominated`: no ride to a terminus and back while a later search just waits
+  for that bus). `ItineraryRegressionTest` (seed network) keeps the reported cases.
 - Walking (real walks inside Nantes Métropole, straight lines outside): the
   **OSM walking graph** `assets/seed/walk_graph.bin` (`:transit` `walk/WalkGraph`, built by
   `:transit:buildSeed` from the **Geofabrik Pays de la Loire extract** - never the live OSM API;

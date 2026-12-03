@@ -1,0 +1,51 @@
+package com.bustramnantes.app.data.repository
+
+import com.bustramnantes.app.data.network.NetworkIndex
+import com.bustramnantes.app.domain.model.ItineraryTimePreference
+import com.bustramnantes.app.domain.model.Journey
+import com.bustramnantes.app.domain.model.JourneySection
+import com.bustramnantes.transit.NetworkFormat
+import com.bustramnantes.transit.walk.WalkGraphFormat
+import kotlinx.datetime.LocalDateTime
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+
+/**
+ * Journeys reported as absurd, planned on the seed network (stop to stop, as picked in the search):
+ * each test states what the planner must not propose again.
+ */
+class ItineraryRegressionTest {
+    private val index = NetworkIndex(File("src/main/assets/seed/network.bin").inputStream().use(NetworkFormat::read)) {
+        File("src/main/assets/seed/walk_graph.bin").inputStream().use(WalkGraphFormat::read)
+    }
+
+    private fun plan(from: String, to: String, at: LocalDateTime): List<Journey> {
+        val a = index.stops.first { it.name == from }
+        val b = index.stops.first { it.name == to }
+        return planJourneys(index, a.lat, a.lon, b.lat, b.lon, ItineraryTimePreference.DepartAt(at), a.id, b.id)
+            .filter { j -> j.sections.any { it is JourneySection.Transit } }
+            .also { assertTrue("no journey", it.isNotEmpty()) }
+    }
+
+    private fun Journey.describe() = sections.joinToString(" / ") {
+        when (it) {
+            is JourneySection.Transit -> "${it.lineNumber} ${it.concernedStops.first().name} -> ${it.concernedStops.last().name}"
+            is JourneySection.Walking -> "walk ${it.distanceMeters} m"
+            else -> it.toString()
+        }
+    }
+
+    @Test
+    fun `from a stop, the bus is waited for there rather than caught at the stop behind`() {
+        // Lines 10 and 23 pass Lemoine then Tortière a minute later: walking 150 m back to Lemoine
+        // to board the same bus was proposed beside waiting at Tortière.
+        val js = plan("Tortière", "St-Jean-Baptiste de la Salle", LocalDateTime(2026, 12, 12, 16, 30))
+        val onTheLines = js.filter { j -> j.sections.filterIsInstance<JourneySection.Transit>().first().lineNumber in setOf("10", "23") }
+        assertTrue(js.joinToString("\n") { it.describe() }, onTheLines.size >= 4)
+        for (j in onTheLines) {
+            val first = j.sections.first()
+            assertTrue(j.describe(), first is JourneySection.Transit && first.concernedStops.first().name == "Tortière")
+        }
+    }
+}

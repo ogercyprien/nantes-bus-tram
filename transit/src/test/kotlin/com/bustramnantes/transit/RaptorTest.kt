@@ -3,10 +3,12 @@ package com.bustramnantes.transit
 import com.bustramnantes.transit.gtfs.GtfsConverter
 import com.bustramnantes.transit.gtfs.GtfsSource
 import com.bustramnantes.transit.raptor.AccessPoint
+import com.bustramnantes.transit.raptor.RaptorJourney
 import com.bustramnantes.transit.raptor.RaptorLeg
 import com.bustramnantes.transit.raptor.RaptorRouter
 import com.bustramnantes.transit.raptor.RideOptions
 import com.bustramnantes.transit.raptor.TripInstance
+import com.bustramnantes.transit.raptor.nonDominated
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -193,5 +195,51 @@ class RaptorTest {
         val gamma = net.quayIndex("FR_NAOLIB:Quay:31")!!
         val rides = net.followingRides(t1, alpha, gamma, at(tuesday, 8, 0), count = 1, horizonSeconds = 24L * 3600, accessibleOnly = true)
         assertEquals(listOf("00:50"), rides.map { hm(it.departureEpochSecond) })
+    }
+
+    private fun quay(id: Int) = net.quayIndex("FR_NAOLIB:Quay:$id")!!
+
+    @Test
+    fun `a bus is boarded where you wait for it, not at the stop behind walked to`() {
+        // T1 passes Alpha 08:00 then Beta 08:05. From Beta, with Alpha 2 min away on foot: wait at
+        // Beta for the bus rather than walk to Alpha to catch the same bus.
+        val j = router.departAfter(listOf(AccessPoint(quay(11), 120), AccessPoint(quay(21), 0)), quays(3), at(tuesday, 7, 55), maxJourneys = 1).single()
+        assertEquals(1, j.rides.single().boardPosition)
+        assertEquals("08:05", hm(j.departureEpochSecond))
+        assertEquals("08:10", hm(j.arrivalEpochSecond))
+    }
+
+    @Test
+    fun `but the stop behind is boarded at when the one ahead is farther to walk`() {
+        // Alpha at hand, Beta 10 min away: walking to Beta for the same bus would leave earlier.
+        val j = router.departAfter(listOf(AccessPoint(quay(11), 0), AccessPoint(quay(21), 600)), quays(3), at(tuesday, 7, 55), maxJourneys = 1).single()
+        assertEquals(0, j.rides.single().boardPosition)
+        assertEquals("08:00", hm(j.departureEpochSecond))
+    }
+
+    @Test
+    fun `arrive by rides to the stop at the destination rather than walking the last stretch`() {
+        // Gamma is the destination, Beta 6 min 40 from it on foot: get off at Gamma (08:10), not at
+        // Beta (08:05, then 08:11:40 on foot).
+        val j = router.arriveBy(quays(1), listOf(AccessPoint(quay(31), 0), AccessPoint(quay(21), 400)), at(tuesday, 8, 15), maxJourneys = 1).single()
+        assertEquals(2, j.rides.single().alightPosition)
+        assertEquals("08:10", hm(j.arrivalEpochSecond))
+    }
+
+    @Test
+    fun `a range keeps only the journeys no other one beats on departure, arrival and rides`() {
+        fun journey(dep: Int, arr: Int, rides: Int): RaptorJourney {
+            val t0 = at(tuesday, 0, 0)
+            val ride = RaptorLeg.Ride(TripInstance(0, tuesday), 0, 0, 1, t0 + dep * 60L, t0 + arr * 60L)
+            return RaptorJourney(List(rides) { ride })
+        }
+        val roundTrip = journey(dep = 21 * 60 + 25, arr = 23 * 60 + 12, rides = 3) // to the terminus and back
+        val direct = journey(dep = 22 * 60 + 13, arr = 23 * 60 + 12, rides = 2) // waits for that bus instead
+        val walkBack = journey(dep = 22 * 60 + 13, arr = 23 * 60 + 12, rides = 2).let { it.copy(legs = listOf(RaptorLeg.Access(0, it.departureEpochSecond - 60, it.departureEpochSecond, 50)) + it.legs) }
+        val faster = journey(dep = 21 * 60 + 25, arr = 22 * 60 + 50, rides = 3) // more rides, but earlier
+        val later = journey(dep = 22 * 60 + 30, arr = 23 * 60 + 40, rides = 1) // fewer rides, arrives later
+        assertEquals(listOf(direct, faster, later), nonDominated(listOf(roundTrip, direct, walkBack, faster, later)))
+        // Equal journeys don't drop each other.
+        assertEquals(listOf(direct, direct.copy()), nonDominated(listOf(direct, direct.copy())))
     }
 }

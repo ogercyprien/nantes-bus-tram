@@ -71,7 +71,27 @@ data class RaptorJourney(val legs: List<RaptorLeg>) {
     val rides: List<RaptorLeg.Ride> get() = legs.filterIsInstance<RaptorLeg.Ride>()
     val transfers: Int get() = (rides.size - 1).coerceAtLeast(0)
     val walkSeconds: Long get() = legs.filter { it !is RaptorLeg.Ride }.sumOf { it.toEpochSecond - it.fromEpochSecond }
+
+    /**
+     * True when this journey is at least as good as [other] on all of leaving (later), arriving
+     * (earlier) and rides (fewer), and better on one of them.
+     */
+    fun dominates(other: RaptorJourney): Boolean {
+        val dep = departureEpochSecond.compareTo(other.departureEpochSecond)
+        val arr = other.arrivalEpochSecond.compareTo(arrivalEpochSecond)
+        val rides = other.rides.size.compareTo(rides.size)
+        return dep >= 0 && arr >= 0 && rides >= 0 && (dep > 0 || arr > 0 || rides > 0)
+    }
 }
+
+/**
+ * The journeys no other one [dominates][RaptorJourney.dominates], in their order. A range search
+ * needs it: its searches start at successive instants, and one started earlier can find a journey
+ * that only fills the wait for the bus a later one boards (riding to a terminus and back on it,
+ * walking to a stop behind and back past the start), arriving no earlier.
+ */
+fun nonDominated(journeys: Collection<RaptorJourney>): List<RaptorJourney> =
+    journeys.filter { j -> journeys.none { it !== j && it.dominates(j) } }
 
 /**
  * RAPTOR (Delling, Pajor, Werneck 2012) over the static timetable, for the on-device itinerary planner.
@@ -93,7 +113,9 @@ data class RaptorJourney(val legs: List<RaptorLeg>) {
  *    `maxTransferMeters` drops longer walking transfers (the "limiter la marche" preference).
  *
  * Each search returns the Pareto set over (arrival, rides): a journey with more rides is kept only if
- * it arrives strictly earlier (or, arrive-by, leaves strictly later).
+ * it arrives strictly earlier (or, arrive-by, leaves strictly later); a vehicle reachable at several
+ * of its stops is boarded at the one that lets you set off latest. The range keeps the journeys no
+ * other one beats on departure, arrival and rides together ([nonDominated]).
  */
 class RaptorRouter(private val network: TransitNetwork, val walk: WalkModel = WalkModel()) {
 
@@ -163,7 +185,7 @@ class RaptorRouter(private val network: TransitNetwork, val walk: WalkModel = Wa
         )
         val found = LinkedHashMap<List<Any>, RaptorJourney>()
         var t = start
-        while (found.size < maxJourneys && t <= start + windowSeconds) {
+        while (nonDominated(found.values).size < maxJourneys && t <= start + windowSeconds) {
             val batch = search(from, to, t, excluded, bannedPatterns, restrictions, reverse)
             if (batch.isEmpty()) break
             // In search space every journey "starts" at or after t; keep those inside the window.
@@ -174,7 +196,7 @@ class RaptorRouter(private val network: TransitNetwork, val walk: WalkModel = Wa
             val next = batch.minOf { if (reverse) -it.arrivalEpochSecond else it.departureEpochSecond } + 60
             t = maxOf(t + 60, next)
         }
-        val list = found.values.toList()
+        val list = nonDominated(found.values)
         return if (reverse) {
             list.sortedWith(compareByDescending<RaptorJourney> { it.departureEpochSecond }.thenBy { it.transfers })
         } else {
@@ -244,6 +266,18 @@ class RaptorRouter(private val network: TransitNetwork, val walk: WalkModel = Wa
         var targetBest = INF
         val results = ArrayList<Pair<Int, Int>>() // (round, egress quay)
 
+        // The walk that ends at quay q's round-r label (access, or a walking transfer; 0 off a ride).
+        // When one vehicle can be boarded at several of its stops, it is boarded where the time
+        // before it is spent waiting rather than walking: the stop that lets you set off latest
+        // (bus time minus that walk). Scanning in stop order would otherwise board it at the
+        // first one reached - walking to the stop before yours to catch the bus that passes
+        // yours a minute later (or, arrive-by, getting off a stop early to walk the rest).
+        fun walkTo(r: Int, q: Int): Int = when {
+            r == 0 -> accessSecs[q]
+            viaTransfer[r][q] -> transferSecs[r][q]
+            else -> 0
+        }
+
         for (k in 1 until rounds) {
             // Patterns to scan, from their earliest marked position.
             val startPos = IntArray(day.patternCount) { Int.MAX_VALUE }
@@ -268,6 +302,7 @@ class RaptorRouter(private val network: TransitNetwork, val walk: WalkModel = Wa
                 val n = quays.size
                 var inst = -1
                 var boardPos = -1
+                var boardLeave = Int.MIN_VALUE
                 for (pos in sp until n) {
                     val q = quays[pos]
                     if (inst >= 0 && (quayOk == null || quayOk[q])) {
@@ -284,8 +319,12 @@ class RaptorRouter(private val network: TransitNetwork, val walk: WalkModel = Wa
                     val ready = if (prev == INF) INF else prev + walk.boardSlackSeconds
                     if (prev != INF && pos < n - 1 && (quayOk == null || quayOk[q]) && (inst < 0 || ready <= day.departure(p, inst, pos))) {
                         val next = day.earliestInstance(p, pos, ready, excludedInstances, restrictions.tripOk)
-                        if (next >= 0 && (inst < 0 || day.departure(p, next, pos) < day.departure(p, inst, pos))) {
-                            inst = next; boardPos = pos
+                        if (next >= 0) {
+                            val leave = day.departure(p, next, pos) - walkTo(k - 1, q)
+                            // An earlier vehicle, or the same one boarded where it lets you leave later.
+                            if (inst < 0 || day.departure(p, next, pos) < day.departure(p, inst, pos) || (next == inst && leave > boardLeave)) {
+                                inst = next; boardPos = pos; boardLeave = leave
+                            }
                         }
                     }
                 }
