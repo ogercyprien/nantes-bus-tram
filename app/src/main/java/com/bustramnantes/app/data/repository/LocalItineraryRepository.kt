@@ -43,11 +43,10 @@ import kotlinx.datetime.toJavaLocalDateTime
  * - **Walking**: inside Nantes Métropole, walks follow the streets of the bundled OSM walking graph
  *   ([NetworkIndex.walkGraph]) - so a stop across the Loire or the railway isn't "next door" - at 4 km/h, plus a minute to board; outside it (or when a point is
  *   > 200 m from any walkable way) crow-fly × 1.3 and a straight line.
- * - **Access/egress**: a picked stop's quays at no walk, plus the quays its quays reach on foot (the
- *   precomputed quay-to-quay walks, ≤ 650 m); from an address/GPS point, every quay within
- *   [ACCESS_RADIUS_M] crow-fly, costed by a street search from the point (≤ radius × 1.3 walked) -
- *   widened to [ACCESS_RADIUS_WIDE_M] when that finds no journey (the nearest quays can belong to a
- *   line not running then).
+ * - **Access/egress**: every quay within [ACCESS_RADIUS_M] crow-fly of the point, costed by a street
+ *   search from it (≤ radius × 1.3 walked) - widened to [ACCESS_RADIUS_WIDE_M] when that finds no
+ *   journey (the nearest quays can belong to a line not running then); a picked stop adds its own
+ *   quays at no walk and the quays they reach on foot (the precomputed quay-to-quay walks, ≤ 650 m).
  * - **Walk-only** option when the two points are within [WALK_ONLY_MAX_SECONDS] on foot.
  * - Up to [MAX_JOURNEYS] options over the next two hours (range RAPTOR); "Arriver à" searches back.
  * - **Filters** ([ItineraryFilters]): the excluded modes' and lines' routes are never boarded;
@@ -179,25 +178,37 @@ internal fun planJourneys(
     return journeys
 }
 
+/**
+ * The quays a search starts (or ends) at. Around the point, every quay the streets reach within
+ * [radius] ([streetAccess], crow-fly off the walking graph). A picked stop adds its own quays at no
+ * walk and the quays they reach by the precomputed quay-to-quay walks (≤ [maxStopWalkMeters]): those
+ * start from each quay, finer than the stop's one point on a big stop. The radius matters for a stop
+ * too: the quay-to-quay walks stop at 650 m, which left Gilière's quays towards Bout des Pavés
+ * (663 m) out of La Chapelle Centre's reach - a station with no train then - so the only way to
+ * them was the 86 to its terminus and back.
+ */
 private fun accessPoints(index: NetworkIndex, lat: Double, lon: Double, stopId: String?, radius: Double, maxStopWalkMeters: Int): List<AccessPoint> {
-    val router = index.router
-    if (stopId != null) {
-        val own = index.quays(stopId)
-        if (own.isNotEmpty()) {
-            // The stop's own quays, plus what they reach on foot (precomputed quay-to-quay walks).
-            val best = HashMap<Int, Int>()
-            val footpaths = router.footpaths
-            for (q in own) for (i in footpaths.of(q)) {
-                val to = footpaths.to[i]
-                if (to in own || footpaths.meters[i] > maxStopWalkMeters) continue
-                if (footpaths.meters[i] < (best[to] ?: Int.MAX_VALUE)) best[to] = footpaths.meters[i]
-            }
-            return own.map { AccessPoint(it, 0, 0) } +
-                best.map { (q, m) -> AccessPoint(q, router.walk.walkedSeconds(m.toDouble()), m) }
-        }
-    }
-    return streetAccess(index, lat, lon, radius) ?: router.quaysNear(lat, lon, radius)
+    val around = streetAccess(index, lat, lon, radius) ?: index.router.quaysNear(lat, lon, radius)
+    val own = stopId?.let(index::quays)?.takeIf { it.isNotEmpty() } ?: return around
+    return cheapestPerQuay(own.map { AccessPoint(it, 0, 0) } + stopFootpaths(index, own, maxStopWalkMeters) + around)
 }
+
+/** The quays [own] quays reach by the precomputed quay-to-quay walks of ≤ [maxMeters], at the shortest. */
+private fun stopFootpaths(index: NetworkIndex, own: IntArray, maxMeters: Int): List<AccessPoint> {
+    val router = index.router
+    val footpaths = router.footpaths
+    val best = HashMap<Int, Int>()
+    for (q in own) for (i in footpaths.of(q)) {
+        val to = footpaths.to[i]
+        if (to in own || footpaths.meters[i] > maxMeters) continue
+        if (footpaths.meters[i] < (best[to] ?: Int.MAX_VALUE)) best[to] = footpaths.meters[i]
+    }
+    return best.map { (q, m) -> AccessPoint(q, router.walk.walkedSeconds(m.toDouble()), m) }
+}
+
+/** One access point per quay, the shortest walk, in first-seen order. */
+private fun cheapestPerQuay(points: List<AccessPoint>): List<AccessPoint> =
+    points.groupBy { it.quay }.map { (_, same) -> same.minBy { it.walkSeconds } }
 
 /**
  * Quays within [radius] crow-fly of a point, costed by one street search from it; null when the point

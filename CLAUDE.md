@@ -196,7 +196,9 @@ timetable. Real time = SIRI + GTFS-RT only. Since 2026-11 not even the plan-app 
   - **C, points** (`LocalItineraryRepository`): an address is attached to its nearest ways
     (`snapAll`: every edge within 40 m of the closest, ≤ 6 - one nearest way alone can be a dead-end
     path behind a fence) and one Dijkstra costs every quay ≤ 1.5 km crow-fly (3 km if nothing found),
-    walk limit radius × 1.3; a picked stop's own quays at 0 + their footpaths. Walk-only ≤ 30 min on
+    walk limit radius × 1.3; a picked stop is such a point too (from its position) plus its own quays
+    at 0 + their footpaths (the footpaths alone stop at 650 m: La Chapelle Centre lost Gilière's other
+    side at 663 m and rode the 86 to its terminus and back). Walk-only ≤ 30 min on
     the streets. Walk legs are drawn along the street path. Outside the graph (a point > 200 m from
     any walkable way, a quay > 100 m): crow-fly × 1.3, straight line.
   - Graph vs Géoplateforme pedestrian router (40 random pairs ≤ 1.5 km): median ratio 1.02, 32/40
@@ -289,7 +291,8 @@ timetable. Real time = SIRI + GTFS-RT only. Since 2026-11 not even the plan-app 
   give only `wheelchair_boarding=1` on their landings (no trip flag) and the SNCF GTFS neither, so
   bacs and trains are never used in this mode)
   and "Limiter la marche" (`lessWalking`: access radius 600 m / 1 km instead of 1.5 / 3 km,
-  transfers and a picked stop's footpaths ≤ 300 m, walk-only ≤ 15 min).
+  transfers and a picked stop's footpaths ≤ 300 m - its position takes the 600 m radius like an
+  address -, walk-only ≤ 15 min).
 - **One card per route** (`resultGroups`, pure, `ItineraryResultGroupsTest`): journeys with the same
   `routeKey` (as on the map) are ONE card; its representative = the earliest first ride; the
   group's other journeys **are** its "Puis" times (`TimePill`s, tap = open that journey), completed

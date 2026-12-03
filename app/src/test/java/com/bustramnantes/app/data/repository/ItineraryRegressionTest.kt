@@ -48,4 +48,20 @@ class ItineraryRegressionTest {
             assertTrue(j.describe(), first is JourneySection.Transit && first.concernedStops.first().name == "Tortière")
         }
     }
+
+    @Test
+    fun `from a stop, the bus is caught at a stop nearby rather than ridden to its terminus and back`() {
+        // La Chapelle Centre (the tram-train station, no train then) is 663 m on foot from Gilière's
+        // quay towards Bout des Pavés, 635 m from the one towards La Chapelle Aulnay: only the latter
+        // was in reach, so every journey rode the 86 to La Chapelle Aulnay and back past Gilière.
+        val js = plan("La Chapelle Centre", "Berlin", LocalDateTime(2026, 12, 7, 21, 15))
+        for (j in js) {
+            val rides = j.sections.filterIsInstance<JourneySection.Transit>().map { it.lineNumber }
+            assertTrue(j.describe(), rides.zipWithNext().none { (a, b) -> a == b })
+        }
+        assertTrue(js.joinToString("\n") { it.describe() }, js.any { j ->
+            val first = j.sections.filterIsInstance<JourneySection.Transit>().first()
+            first.lineNumber == "86" && first.concernedStops.first().name == "Gilière" && first.concernedStops.last().name != "La Chapelle Aulnay"
+        })
+    }
 }
