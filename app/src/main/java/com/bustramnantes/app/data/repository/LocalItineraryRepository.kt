@@ -251,37 +251,75 @@ private fun toJourney(
     accessibleOnly: Boolean,
 ): Journey {
     val network = index.network
+    fun quay(q: Int) = doubleArrayOf(network.quayLat[q], network.quayLon[q])
+    val origin = doubleArrayOf(fromLat, fromLon)
+    val destination = doubleArrayOf(toLat, toLon)
     val sections = ArrayList<JourneySection>()
-    for (leg in j.legs) {
-        when (leg) {
-            is RaptorLeg.Access -> if (leg.toEpochSecond > leg.fromEpochSecond) {
-                sections += walking(
-                    walkPath(index, fromLat, fromLon, network.quayLat[leg.quay], network.quayLon[leg.quay], leg.meters),
-                    (leg.toEpochSecond - leg.fromEpochSecond).toInt(), leg.meters,
-                )
-            }
-            is RaptorLeg.Egress -> if (leg.toEpochSecond > leg.fromEpochSecond) {
-                sections += walking(
-                    walkPath(index, network.quayLat[leg.quay], network.quayLon[leg.quay], toLat, toLon, leg.meters),
-                    (leg.toEpochSecond - leg.fromEpochSecond).toInt(), leg.meters,
-                )
-            }
-            is RaptorLeg.Transfer -> sections += walking(
-                walkPath(index, network.quayLat[leg.fromQuay], network.quayLon[leg.fromQuay], network.quayLat[leg.toQuay], network.quayLon[leg.toQuay], leg.meters),
-                (leg.toEpochSecond - leg.fromEpochSecond).toInt(), leg.meters,
-            )
-            is RaptorLeg.Ride -> sections += ride(index, leg, excluded, accessibleOnly)
+    var departure = j.departureEpochSecond
+    var arrival = j.arrivalEpochSecond
+    var i = 0
+    while (i < j.legs.size) {
+        val leg = j.legs[i]
+        if (leg is RaptorLeg.Ride) {
+            sections += ride(index, leg, excluded, accessibleOnly)
+            i++
+            continue
         }
+        // A run of walks between two rides (or an end): one walk section.
+        val first = i
+        val pieces = ArrayList<WalkPiece>()
+        while (i < j.legs.size && j.legs[i] !is RaptorLeg.Ride) {
+            val seconds = (j.legs[i].toEpochSecond - j.legs[i].fromEpochSecond).toInt()
+            when (val w = j.legs[i]) {
+                is RaptorLeg.Access -> if (seconds > 0) pieces += WalkPiece(origin, quay(w.quay), seconds, w.meters)
+                is RaptorLeg.Egress -> if (seconds > 0) pieces += WalkPiece(quay(w.quay), destination, seconds, w.meters)
+                is RaptorLeg.Transfer -> pieces += WalkPiece(quay(w.fromQuay), quay(w.toQuay), seconds, w.meters)
+                is RaptorLeg.Ride -> Unit
+            }
+            i++
+        }
+        if (pieces.isEmpty()) continue
+        val (walk, saved) = mergedWalk(index, pieces)
+        sections += walk
+        // A shorter walk at an end leaves later / arrives earlier (between two rides it can't be shorter: one piece).
+        if (first == 0) departure += saved else if (i == j.legs.size) arrival -= saved
     }
-    val departure = Instant.fromEpochSeconds(j.departureEpochSecond)
-    val arrival = Instant.fromEpochSeconds(j.arrivalEpochSecond)
     return Journey(
         sections = sections,
-        totalDurationSeconds = (j.arrivalEpochSecond - j.departureEpochSecond).toInt(),
-        departureTime = departure,
-        arrivalTime = arrival,
+        totalDurationSeconds = (arrival - departure).toInt(),
+        departureTime = Instant.fromEpochSeconds(departure),
+        arrivalTime = Instant.fromEpochSeconds(arrival),
         transferCount = j.transfers,
     )
+}
+
+/** One walking leg of a RAPTOR journey: (lat, lon) ends, walk seconds and metres. */
+private class WalkPiece(val from: DoubleArray, val to: DoubleArray, val seconds: Int, val meters: Int)
+
+/**
+ * Consecutive walking legs as ONE walk section, and the seconds it saves on their sum. RAPTOR ends a
+ * journey at the destination from any quay it reached, a walking transfer's too, so a ride could be
+ * followed by a transfer walk to another quay and then the walk to the destination (arrive-by: the
+ * walk from the origin then a transfer walk) - two walks in a row, the first one useless. Merged,
+ * the walk is the street walk from the first end to the last when it is shorter than the pieces
+ * together, else the pieces' paths end to end.
+ */
+private fun mergedWalk(index: NetworkIndex, pieces: List<WalkPiece>): Pair<JourneySection.Walking, Int> {
+    val start = pieces.first().from
+    val end = pieces.last().to
+    val seconds = pieces.sumOf { it.seconds }
+    val meters = pieces.sumOf { it.meters }
+    if (pieces.size > 1) {
+        val direct = index.streetWalk(start[0], start[1], end[0], end[1], meters * 1.2 + 100)
+        if (direct != null && direct.meters < meters) {
+            val directSeconds = index.router.walk.walkedSeconds(direct.meters)
+            if (directSeconds <= seconds) return walking(direct.path, directSeconds, direct.meters.toInt()) to seconds - directSeconds
+        }
+    }
+    val path = pieces.flatMapIndexed { k, p ->
+        walkPath(index, p.from[0], p.from[1], p.to[0], p.to[1], p.meters).let { if (k == 0) it else it.drop(1) }
+    }
+    return walking(path, seconds, meters) to 0
 }
 
 private fun ride(index: NetworkIndex, leg: RaptorLeg.Ride, excluded: Set<TripInstance>, accessibleOnly: Boolean): JourneySection.Transit {

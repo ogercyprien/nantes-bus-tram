@@ -28,6 +28,17 @@ class ItineraryRegressionTest {
             .also { assertTrue("no journey", it.isNotEmpty()) }
     }
 
+    private fun planArrivingBy(from: String, to: String, at: LocalDateTime): List<Journey> {
+        val a = index.stops.first { it.name == from }
+        val b = index.stops.first { it.name == to }
+        return planJourneys(index, a.lat, a.lon, b.lat, b.lon, ItineraryTimePreference.ArriveBy(at), a.id, b.id)
+            .also { assertTrue("no journey", it.isNotEmpty()) }
+    }
+
+    private fun assertNoWalksInARow(js: List<Journey>) {
+        for (j in js) assertTrue(j.describe(), j.sections.zipWithNext().none { (a, b) -> a is JourneySection.Walking && b is JourneySection.Walking })
+    }
+
     private fun Journey.describe() = sections.joinToString(" / ") {
         when (it) {
             is JourneySection.Transit -> "${it.lineNumber} ${it.concernedStops.first().name} -> ${it.concernedStops.last().name}"
@@ -63,5 +74,20 @@ class ItineraryRegressionTest {
             val first = j.sections.filterIsInstance<JourneySection.Transit>().first()
             first.lineNumber == "86" && first.concernedStops.first().name == "Gilière" && first.concernedStops.last().name != "La Chapelle Aulnay"
         })
+    }
+
+    @Test
+    fun `a journey never shows two walks in a row`() {
+        // Ride 2 to St-Mihiel, a 144 m transfer walk to another quay, then 1.7 km to Berlin: the
+        // transfer walk only led to the quay the walk to the destination happened to start from.
+        val js = plan("La Chapelle Centre", "Berlin", LocalDateTime(2026, 12, 7, 21, 15))
+        assertNoWalksInARow(js)
+        assertNoWalksInARow(planArrivingBy("Berlin", "La Chapelle Centre", LocalDateTime(2026, 12, 7, 23, 30)))
+        // Every walk's minutes still add up to the journey: the times move with a shorter walk.
+        for (j in js) {
+            val rides = j.sections.filterIsInstance<JourneySection.Transit>()
+            val lastWalk = j.sections.last() as? JourneySection.Walking ?: continue
+            assertTrue(j.describe(), j.arrivalTime.epochSeconds == rides.last().arrivalTime.epochSeconds + lastWalk.durationSeconds)
+        }
     }
 }

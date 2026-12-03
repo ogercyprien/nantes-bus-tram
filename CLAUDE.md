@@ -183,6 +183,9 @@ timetable. Real time = SIRI + GTFS-RT only. Since 2026-11 not even the plan-app 
   that passes yours), and the range keeps only the journeys no other one beats on departure, arrival
   and rides together (`nonDominated`: no ride to a terminus and back while a later search just waits
   for that bus). `ItineraryRegressionTest` (seed network) keeps the reported cases.
+  Consecutive walks are one walk section (`mergedWalk` in `toJourney`): RAPTOR reaches the
+  destination from a transfer's quay too (ride, transfer walk, walk to the destination; arrive-by the
+  mirror), shown as the direct street walk when shorter, the times moved by what it saves.
 - Walking (real walks inside Nantes Métropole, straight lines outside): the
   **OSM walking graph** `assets/seed/walk_graph.bin` (`:transit` `walk/WalkGraph`, built by
   `:transit:buildSeed` from the **Geofabrik Pays de la Loire extract** - never the live OSM API;
