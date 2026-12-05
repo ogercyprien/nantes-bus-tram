@@ -342,7 +342,7 @@ fun MapScreen(
             }
             val tappedStopId = marker?.stopId ?: tappedIds.firstOrNull()
             val tappedStop = tappedStopId?.let { id -> latestStops.firstOrNull { it.id == id || id in it.memberIds } }
-            if (tappedStop != null && marker != null && layout != null) {
+            if (tappedStop != null && marker != null) {
                 scope.launch { selectStopOnMap(tappedStop, marker, viewModel.directionsAtMarker(marker, layout.stops)) }
             } else if (tappedStop != null) {
                 selectStopOnMap(tappedStop)

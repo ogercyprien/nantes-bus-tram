@@ -17,7 +17,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.DirectionsWalk
-import androidx.compose.material.icons.filled.Accessible
+import androidx.compose.material.icons.automirrored.filled.Accessible
 import androidx.compose.material.icons.filled.DirectionsBoat
 import androidx.compose.material.icons.filled.DirectionsBoatFilled
 import androidx.compose.material.icons.filled.DirectionsBus
@@ -166,7 +166,7 @@ fun FiltersSheet(
             }
             SectionHeader("Options", horizontalPadding = 0.dp, modifier = Modifier.padding(top = 8.dp))
             OptionRow(
-                icon = Icons.Filled.Accessible,
+                icon = Icons.AutoMirrored.Filled.Accessible,
                 title = "Accessible en fauteuil roulant",
                 detail = "Uniquement les arrêts et les véhicules signalés accessibles par le réseau.",
                 checked = draft.accessibleOnly,

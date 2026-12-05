@@ -13,7 +13,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.DirectionsWalk
+import androidx.compose.material.icons.automirrored.filled.DirectionsWalk
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.text.style.TextOverflow
@@ -262,7 +262,7 @@ fun ModeSequenceRow(
                     },
                 ) {
                     Icon(
-                        imageVector = Icons.Filled.DirectionsWalk,
+                        imageVector = Icons.AutoMirrored.Filled.DirectionsWalk,
                         contentDescription = null,
                         modifier = Modifier.padding(start = 2.dp, top = 2.dp, bottom = 2.dp),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,

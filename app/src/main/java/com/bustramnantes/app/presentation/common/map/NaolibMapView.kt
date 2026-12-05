@@ -12,7 +12,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -106,6 +106,10 @@ fun rememberMapViewWithLifecycle(): MapView {
                 mapView.onLowMemory()
             }
 
+            // RUNNING_LOW is deprecated because API 34+ no longer sends the RUNNING_* levels, only
+            // UI_HIDDEN and BACKGROUND, which are both above it. Below API 34 (minSdk 26) it
+            // still catches RUNNING_LOW / RUNNING_CRITICAL while the map is on screen.
+            @Suppress("DEPRECATION")
             override fun onTrimMemory(level: Int) {
                 if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) mapView.onLowMemory()
             }
