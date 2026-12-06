@@ -1,0 +1,3 @@
+- Itinéraires : plus de descente à l'arrêt d'après pour revenir à pied, ni de montée un arrêt trop tôt
+- Itinéraires : plus de trajet d'un seul arrêt entre deux marches quand marcher directement est aussi rapide
+- Itinéraires : les arrêts accessibles à pied sont choisis selon la distance réelle de marche

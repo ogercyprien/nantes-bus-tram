@@ -1,0 +1,3 @@
+- Itineraries: no more getting off at the stop after to walk back, nor boarding a stop too early
+- Itineraries: no more one-stop rides between two walks when walking straight there is as quick
+- Itineraries: the stops in walking reach are chosen by the real walking distance
