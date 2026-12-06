@@ -213,8 +213,9 @@ timetable. Real time = SIRI + GTFS-RT only. Since 2026-11 not even the plan-app 
     on-device conversion (the bundled graph); a network without them gets them at router build.
   - **C, points** (`LocalItineraryRepository`): an address is attached to its nearest ways
     (`snapAll`: every edge within 40 m of the closest, ≤ 6 - one nearest way alone can be a dead-end
-    path behind a fence) and one Dijkstra costs every quay ≤ 1.5 km crow-fly (3 km if nothing found),
-    walk limit radius × 1.3; a picked stop is such a point too (from its position) plus its own quays
+    path behind a fence) and one Dijkstra gives every quay ≤ 1.5 km × 1.3 = 1,950 m on foot (3 km
+    × 1.3 if nothing found) - chosen by the walk, not crow-fly: a crow-fly cut kept Greneraie
+    (1,870 m on foot) from Sèvres but not Châtelets further on the 36 (1,622 m); a picked stop is such a point too (from its position) plus its own quays
     at 0 + their footpaths (the footpaths alone stop at 650 m: La Chapelle Centre lost Gilière's other
     side at 663 m and rode the 86 to its terminus and back). Walk-only ≤ 30 min on
     the streets. Walk legs are drawn along the street path. Outside the graph (a point > 200 m from

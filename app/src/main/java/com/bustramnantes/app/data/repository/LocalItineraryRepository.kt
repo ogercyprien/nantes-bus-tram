@@ -44,8 +44,8 @@ import kotlinx.datetime.toJavaLocalDateTime
  * - **Walking**: inside Nantes Métropole, walks follow the streets of the bundled OSM walking graph
  *   ([NetworkIndex.walkGraph]) - so a stop across the Loire or the railway isn't "next door" - at 4 km/h, plus a minute to board; outside it (or when a point is
  *   > 200 m from any walkable way) crow-fly × 1.3 and a straight line.
- * - **Access/egress**: every quay within [ACCESS_RADIUS_M] crow-fly of the point, costed by a street
- *   search from it (≤ radius × 1.3 walked) - widened to [ACCESS_RADIUS_WIDE_M] when that finds no
+ * - **Access/egress**: every quay the streets reach within [ACCESS_RADIUS_M] × 1.3 walked from the
+ *   point (one street search) - widened to [ACCESS_RADIUS_WIDE_M] when that finds no
  *   journey (the nearest quays can belong to a line not running then); a picked stop adds its own
  *   quays at no walk and the quays they reach on foot (the precomputed quay-to-quay walks, ≤ 650 m).
  * - **Walk-only** option when the two points are within [WALK_ONLY_MAX_SECONDS] on foot.
@@ -181,7 +181,7 @@ internal fun planJourneys(
 
 /**
  * The quays a search starts (or ends) at. Around the point, every quay the streets reach within
- * [radius] ([streetAccess], crow-fly off the walking graph). A picked stop adds its own quays at no
+ * [radius] × 1.3 walked ([streetAccess]; [radius] crow-fly off the walking graph). A picked stop adds its own quays at no
  * walk and the quays they reach by the precomputed quay-to-quay walks (≤ [maxStopWalkMeters]): those
  * start from each quay, finer than the stop's one point on a big stop. The radius matters for a stop
  * too: the quay-to-quay walks stop at 650 m, which left Gilière's quays towards Bout des Pavés
@@ -212,9 +212,12 @@ private fun cheapestPerQuay(points: List<AccessPoint>): List<AccessPoint> =
     points.groupBy { it.quay }.map { (_, same) -> same.minBy { it.walkSeconds } }
 
 /**
- * Quays within [radius] crow-fly of a point, costed by one street search from it; null when the point
- * is off the walking graph. A quay off the graph (outside the métropole) keeps its crow-fly cost; one
- * the streets don't reach within radius × 1.3 is left out (across the river, behind the railway).
+ * The quays the streets reach within [radius] × 1.3 walked from a point (one street search); null
+ * when the point is off the walking graph. Chosen by the walk itself, not by crow-fly: a crow-fly
+ * cut at [radius] kept Greneraie (1,483 m crow-fly, 1,870 m on foot) from Sèvres but not Châtelets
+ * on the same line of the 36 (1,507 m, 1,622 m on foot), so the journey walked 250 m more to board
+ * the same bus a stop earlier. Across the river or behind the railway is simply further on foot. A
+ * quay off the graph (outside the métropole) is kept within [radius] crow-fly, at its crow-fly cost.
  */
 private fun streetAccess(index: NetworkIndex, lat: Double, lon: Double, radius: Double): List<AccessPoint>? {
     val graph = index.walkGraph ?: return null
@@ -225,8 +228,10 @@ private fun streetAccess(index: NetworkIndex, lat: Double, lon: Double, radius: 
     val snaps = index.quaySnaps
     return (0 until network.quayCount).mapNotNull { q ->
         val crow = haversineMeters(lat, lon, network.quayLat[q], network.quayLon[q])
-        if (crow > radius) return@mapNotNull null
-        val snap = snaps[q].ifEmpty { return@mapNotNull AccessPoint(q, router.walk.seconds(crow), router.walk.walkMeters(crow)) }
+        if (crow > radius * router.walk.detourFactor) return@mapNotNull null // farther on foot anyway
+        val snap = snaps[q].ifEmpty {
+            return@mapNotNull if (crow <= radius) AccessPoint(q, router.walk.seconds(crow), router.walk.walkMeters(crow)) else null
+        }
         val walked = search.distanceTo(snap) ?: return@mapNotNull null
         AccessPoint(q, router.walk.walkedSeconds(walked), walked.toInt())
     }
