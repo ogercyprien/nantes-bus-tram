@@ -71,6 +71,14 @@ data class RaptorJourney(val legs: List<RaptorLeg>) {
     val rides: List<RaptorLeg.Ride> get() = legs.filterIsInstance<RaptorLeg.Ride>()
     val transfers: Int get() = (rides.size - 1).coerceAtLeast(0)
     val walkSeconds: Long get() = legs.filter { it !is RaptorLeg.Ride }.sumOf { it.toEpochSecond - it.fromEpochSecond }
+    val walkMeters: Int get() = legs.sumOf {
+        when (it) {
+            is RaptorLeg.Access -> it.meters
+            is RaptorLeg.Transfer -> it.meters
+            is RaptorLeg.Egress -> it.meters
+            is RaptorLeg.Ride -> 0
+        }
+    }
 
     /**
      * True when this journey is at least as good as [other] on all of leaving (later), arriving
@@ -82,6 +90,17 @@ data class RaptorJourney(val legs: List<RaptorLeg>) {
         val rides = other.rides.size.compareTo(rides.size)
         return dep >= 0 && arr >= 0 && rides >= 0 && (dep > 0 || arr > 0 || rides > 0)
     }
+}
+
+/**
+ * Walking the whole way, when the caller offers it (the walk-only option): [seconds] on foot over
+ * [meters]. A journey that takes at least as long and walks at least as far is beaten by it - a
+ * walk to a stop, one stop on a bus, a walk from the next - and is dropped from the search's
+ * options. Needed since the access walks don't prune the rides' arrivals any more (see `search`).
+ */
+data class DirectWalk(val seconds: Int, val meters: Int) {
+    fun beats(j: RaptorJourney): Boolean =
+        j.arrivalEpochSecond - j.departureEpochSecond >= seconds && j.walkMeters >= meters
 }
 
 /**
@@ -150,7 +169,8 @@ class RaptorRouter(private val network: TransitNetwork, val walk: WalkModel = Wa
         excluded: Set<TripInstance> = emptySet(),
         excludedRoutes: Set<Int> = emptySet(),
         options: RideOptions = RideOptions(),
-    ): List<RaptorJourney> = range(access, egress, departAfterEpochSecond, maxJourneys, windowSeconds, excluded, excludedRoutes, options, reverse = false)
+        directWalk: DirectWalk? = null,
+    ): List<RaptorJourney> = range(access, egress, departAfterEpochSecond, maxJourneys, windowSeconds, excluded, excludedRoutes, options, directWalk, reverse = false)
 
     /** Up to [maxJourneys] options arriving at/before [arriveByEpochSecond], latest departure first. */
     fun arriveBy(
@@ -162,7 +182,8 @@ class RaptorRouter(private val network: TransitNetwork, val walk: WalkModel = Wa
         excluded: Set<TripInstance> = emptySet(),
         excludedRoutes: Set<Int> = emptySet(),
         options: RideOptions = RideOptions(),
-    ): List<RaptorJourney> = range(egress, access, -arriveByEpochSecond, maxJourneys, windowSeconds, excluded, excludedRoutes, options, reverse = true)
+        directWalk: DirectWalk? = null,
+    ): List<RaptorJourney> = range(egress, access, -arriveByEpochSecond, maxJourneys, windowSeconds, excluded, excludedRoutes, options, directWalk, reverse = true)
 
     private fun range(
         from: List<AccessPoint>,
@@ -173,6 +194,7 @@ class RaptorRouter(private val network: TransitNetwork, val walk: WalkModel = Wa
         excluded: Set<TripInstance>,
         excludedRoutes: Set<Int>,
         options: RideOptions,
+        directWalk: DirectWalk?,
         reverse: Boolean,
     ): List<RaptorJourney> {
         if (from.isEmpty() || to.isEmpty()) return emptyList()
@@ -190,6 +212,7 @@ class RaptorRouter(private val network: TransitNetwork, val walk: WalkModel = Wa
             if (batch.isEmpty()) break
             // In search space every journey "starts" at or after t; keep those inside the window.
             batch.filter { (if (reverse) -it.arrivalEpochSecond else it.departureEpochSecond) <= start + windowSeconds }
+                .filter { directWalk == null || !directWalk.beats(it) }
                 .forEach { j -> found.putIfAbsent(signature(j), j) }
             // Next search starts a minute after this batch's earliest departure (latest arrival,
             // arrive-by) - in search space both are "the smallest start", hence one formula.
@@ -255,10 +278,15 @@ class RaptorRouter(private val network: TransitNetwork, val walk: WalkModel = Wa
         }
 
         var marked = BooleanArray(nq)
+        // The access walks are not in `best`: a ride's arrival at a quay must not lose to walking
+        // there. Walking all the way is the walk-only option, never a result here (round 0 is not
+        // checked against the destination), so a destination quay reached on foot sooner than by
+        // the bus would leave the bus to be ridden past it and the rest walked back (St-Jean-
+        // Baptiste de la Salle -> Tortière: off the 23 at Lemoine, the stop after).
         for (a in from) {
             val t = t0 + a.walkSeconds
             if (t < tau[0][a.quay]) {
-                tau[0][a.quay] = t; best[a.quay] = t; marked[a.quay] = true
+                tau[0][a.quay] = t; marked[a.quay] = true
                 accessSecs[a.quay] = a.walkSeconds; accessMeters[a.quay] = a.walkMeters
             }
         }

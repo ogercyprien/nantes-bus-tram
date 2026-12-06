@@ -102,4 +102,14 @@ class ItineraryRegressionTest {
         assertTrue(js.joinToString("\n") { it.describe() }, viaTram.isNotEmpty())
         for ((two, one) in viaTram) assertTrue("${two.concernedStops.last().name} -> ${one.concernedStops.first().name}", one.concernedStops.first().name == two.concernedStops.last().name)
     }
+
+    @Test
+    fun `a ride gets off at the destination rather than a stop past it`() {
+        // The 23 serves Tortière then Lemoine; walking to Tortière (13 min) beat the bus there, which
+        // pruned the bus's own arrival: off at Lemoine, 171 m back on foot.
+        for (j in plan("St-Jean-Baptiste de la Salle", "Tortière", LocalDateTime(2026, 12, 12, 16, 25))) {
+            val last = j.sections.last()
+            assertTrue(j.describe(), last is JourneySection.Transit && last.concernedStops.last().name == "Tortière")
+        }
+    }
 }

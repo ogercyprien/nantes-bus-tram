@@ -192,7 +192,12 @@ timetable. Real time = SIRI + GTFS-RT only. Since 2026-11 not even the plan-app 
   to catch the bus that passes yours), where the transfer walk is shortest after a ride (waiting at
   Commerce rather than walking 300 m to Bouffay for the same tram), and the range keeps only the journeys no other one beats on departure, arrival
   and rides together (`nonDominated`: no ride to a terminus and back while a later search just waits
-  for that bus). `ItineraryRegressionTest` (seed network) keeps the reported cases.
+  for that bus). The access walks don't enter RAPTOR's per-quay best (`best[]`): walking to a quay
+  sooner than a bus gets there must not prune the bus's arrival (round 0 is never a result - the
+  walk-only option is apart -, so the bus was ridden past the destination and the rest walked back:
+  off the 23 at Lemoine for Tortière). In exchange the walk-only option, computed first, is passed
+  as `DirectWalk`: a journey as long and with as much walking is dropped (a stop on a bus between
+  two walks). `ItineraryRegressionTest` (seed network) keeps the reported cases.
   Consecutive walks are one walk section (`mergedWalk` in `toJourney`): RAPTOR reaches the
   destination from a transfer's quay too (ride, transfer walk, walk to the destination; arrive-by the
   mirror), shown as the direct street walk when shorter, the times moved by what it saves.

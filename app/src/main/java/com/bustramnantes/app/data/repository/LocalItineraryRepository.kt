@@ -17,6 +17,7 @@ import com.bustramnantes.transit.haversineMeters
 import com.bustramnantes.transit.ridePath
 import com.bustramnantes.transit.serviceDayStart
 import com.bustramnantes.transit.raptor.AccessPoint
+import com.bustramnantes.transit.raptor.DirectWalk
 import com.bustramnantes.transit.raptor.RaptorJourney
 import com.bustramnantes.transit.raptor.RaptorLeg
 import com.bustramnantes.transit.raptor.RideOptions
@@ -128,16 +129,33 @@ internal fun planJourneys(
         maxTransferMeters = if (filters.lessWalking) LocalItineraryRepository.LESS_WALKING_TRANSFER_M else Int.MAX_VALUE,
     )
 
+    // Walk-only option for short distances (the official planner offered one too): along the streets
+    // when both points are on the walking graph, else crow-fly. Known before the search, which drops
+    // the journeys it beats (as long and as much walking: a stop on a bus between two walks).
+    val walkOnlyMax = if (filters.lessWalking) LocalItineraryRepository.LESS_WALKING_ONLY_MAX_SECONDS else LocalItineraryRepository.WALK_ONLY_MAX_SECONDS
+    val maxWalkMeters = walkOnlyMax * router.walk.speedMetersPerSecond
+    val crow = haversineMeters(fromLat, fromLon, toLat, toLon)
+    val street = if (crow <= maxWalkMeters) index.streetWalk(fromLat, fromLon, toLat, toLon, maxWalkMeters) else null
+    val onGraph = index.walkGraph?.let { g -> g.snap(fromLat, fromLon) != null && g.snap(toLat, toLon) != null } == true
+    val walkSeconds = when {
+        street != null -> router.walk.walkedSeconds(street.meters)
+        onGraph -> Int.MAX_VALUE // both on the streets, but further apart on foot than the walk-only limit
+        else -> router.walk.seconds(crow)
+    }
+    val walkMeters = street?.meters?.toInt() ?: router.walk.walkMeters(crow)
+    val sameStop = fromStopId != null && fromStopId == toStopId
+    val directWalk = if (walkSeconds <= walkOnlyMax && !sameStop) DirectWalk(walkSeconds, walkMeters) else null
+
     fun search(radius: Double): List<RaptorJourney> {
         val access = accessPoints(index, fromLat, fromLon, fromStopId, radius, options.maxTransferMeters)
         val egress = accessPoints(index, toLat, toLon, toStopId, radius, options.maxTransferMeters)
         return when (timePreference) {
             ItineraryTimePreference.Now ->
-                router.departAfter(access, egress, now.epochSeconds, LocalItineraryRepository.MAX_JOURNEYS, excluded = excluded, excludedRoutes = excludedRoutes, options = options)
+                router.departAfter(access, egress, now.epochSeconds, LocalItineraryRepository.MAX_JOURNEYS, excluded = excluded, excludedRoutes = excludedRoutes, options = options, directWalk = directWalk)
             is ItineraryTimePreference.DepartAt ->
-                router.departAfter(access, egress, timePreference.dateTime.toJavaLocalDateTime().atZone(zone).toEpochSecond(), LocalItineraryRepository.MAX_JOURNEYS, excluded = excluded, excludedRoutes = excludedRoutes, options = options)
+                router.departAfter(access, egress, timePreference.dateTime.toJavaLocalDateTime().atZone(zone).toEpochSecond(), LocalItineraryRepository.MAX_JOURNEYS, excluded = excluded, excludedRoutes = excludedRoutes, options = options, directWalk = directWalk)
             is ItineraryTimePreference.ArriveBy ->
-                router.arriveBy(access, egress, timePreference.dateTime.toJavaLocalDateTime().atZone(zone).toEpochSecond(), LocalItineraryRepository.MAX_JOURNEYS, excluded = excluded, excludedRoutes = excludedRoutes, options = options)
+                router.arriveBy(access, egress, timePreference.dateTime.toJavaLocalDateTime().atZone(zone).toEpochSecond(), LocalItineraryRepository.MAX_JOURNEYS, excluded = excluded, excludedRoutes = excludedRoutes, options = options, directWalk = directWalk)
         }
     }
     val raptor = if (filters.lessWalking) {
@@ -149,30 +167,13 @@ internal fun planJourneys(
     }
     val journeys = raptor.map { toJourney(index, it, fromLat, fromLon, toLat, toLon, excluded, filters.accessibleOnly) }.toMutableList()
 
-    // Walk-only option for short distances (the official planner offered one too): along the streets
-    // when both points are on the walking graph, else crow-fly.
-    val walkOnlyMax = if (filters.lessWalking) LocalItineraryRepository.LESS_WALKING_ONLY_MAX_SECONDS else LocalItineraryRepository.WALK_ONLY_MAX_SECONDS
-    val maxWalkMeters = walkOnlyMax * router.walk.speedMetersPerSecond
-    val crow = haversineMeters(fromLat, fromLon, toLat, toLon)
-    val street = if (crow <= maxWalkMeters) index.streetWalk(fromLat, fromLon, toLat, toLon, maxWalkMeters) else null
-    val onGraph = index.walkGraph?.let { g -> g.snap(fromLat, fromLon) != null && g.snap(toLat, toLon) != null } == true
-    val walkSeconds = when {
-        street != null -> router.walk.walkedSeconds(street.meters)
-        onGraph -> Int.MAX_VALUE // both on the streets, but further apart on foot than the walk-only limit
-        else -> router.walk.seconds(crow)
-    }
-    val sameStop = fromStopId != null && fromStopId == toStopId
-    if (walkSeconds <= walkOnlyMax && !sameStop) {
+    if (directWalk != null) {
         val anchor = when (timePreference) {
             ItineraryTimePreference.Now -> now
             is ItineraryTimePreference.DepartAt -> Instant.fromEpochSeconds(timePreference.dateTime.toJavaLocalDateTime().atZone(zone).toEpochSecond())
             is ItineraryTimePreference.ArriveBy -> Instant.fromEpochSeconds(timePreference.dateTime.toJavaLocalDateTime().atZone(zone).toEpochSecond() - walkSeconds)
         }
-        val walk = walking(
-            street?.path ?: straight(fromLat, fromLon, toLat, toLon),
-            walkSeconds,
-            street?.meters?.toInt() ?: router.walk.walkMeters(crow),
-        )
+        val walk = walking(street?.path ?: straight(fromLat, fromLon, toLat, toLon), walkSeconds, walkMeters)
         journeys += Journey(listOf(walk), walkSeconds, anchor, Instant.fromEpochSeconds(anchor.epochSeconds + walkSeconds), 0)
     }
     return journeys

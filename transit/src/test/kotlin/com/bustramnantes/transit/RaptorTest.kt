@@ -3,6 +3,7 @@ package com.bustramnantes.transit
 import com.bustramnantes.transit.gtfs.GtfsConverter
 import com.bustramnantes.transit.gtfs.GtfsSource
 import com.bustramnantes.transit.raptor.AccessPoint
+import com.bustramnantes.transit.raptor.DirectWalk
 import com.bustramnantes.transit.raptor.RaptorJourney
 import com.bustramnantes.transit.raptor.RaptorLeg
 import com.bustramnantes.transit.raptor.RaptorRouter
@@ -241,5 +242,26 @@ class RaptorTest {
         assertEquals(listOf(direct, faster, later), nonDominated(listOf(roundTrip, direct, walkBack, faster, later)))
         // Equal journeys don't drop each other.
         assertEquals(listOf(direct, direct.copy()), nonDominated(listOf(direct, direct.copy())))
+    }
+
+    @Test
+    fun `walking to the destination's stop before the bus does doesn't make the bus ride past it`() {
+        // From Alpha (or Beta, 1 min on foot) to Beta (or Gamma, 2 min from it): the walk reaches Beta
+        // at 07:56, before T1 (08:05) - the ride must still get off at Beta, not at Gamma.
+        val from = listOf(AccessPoint(quay(11), 0), AccessPoint(quay(21), 60))
+        val to = listOf(AccessPoint(quay(21), 0), AccessPoint(quay(31), 120))
+        val j = router.departAfter(from, to, at(tuesday, 7, 55), maxJourneys = 1).single()
+        assertEquals(1, j.rides.single().alightPosition)
+        assertEquals("08:05", hm(j.arrivalEpochSecond))
+    }
+
+    @Test
+    fun `the direct walk drops the journeys it beats`() {
+        // Alpha to Gamma: T1 08:00 -> 08:10, no walking. A quicker walk (9 min, 900 m) doesn't beat a
+        // ride that walks less...
+        val kept = router.departAfter(quays(1), quays(3), at(tuesday, 7, 55), maxJourneys = 1, directWalk = DirectWalk(9 * 60, 900))
+        assertEquals(1, kept.size)
+        // ...a walk as long as the ride with no more walking (none) does.
+        assertTrue(router.departAfter(quays(1), quays(3), at(tuesday, 7, 55), maxJourneys = 1, directWalk = DirectWalk(10 * 60, 0)).isEmpty())
     }
 }
