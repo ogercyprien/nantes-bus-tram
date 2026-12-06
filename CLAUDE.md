@@ -197,7 +197,11 @@ timetable. Real time = SIRI + GTFS-RT only. Since 2026-11 not even the plan-app 
   walk-only option is apart -, so the bus was ridden past the destination and the rest walked back:
   off the 23 at Lemoine for Tortière). In exchange the walk-only option, computed first, is passed
   as `DirectWalk`: a journey as long and with as much walking is dropped (a stop on a bus between
-  two walks). `ItineraryRegressionTest` (seed network) keeps the reported cases.
+  two walks). `ItineraryRegressionTest` (seed network) keeps the reported cases;
+  `ItinerarySweepTest` (seed network, ~20 s) plans 100 random trips (fixed seed, any day of the
+  feed, a quarter arrive-by) and fails on any absurd detour: off a stop too late or on a stop too
+  early when an intermediate stop is closer on foot and still in time, a line twice in a row, two
+  walks in a row, a journey the walk-only option beats (64 of 550 journeys before these fixes).
   Consecutive walks are one walk section (`mergedWalk` in `toJourney`): RAPTOR reaches the
   destination from a transfer's quay too (ride, transfer walk, walk to the destination; arrive-by the
   mirror), shown as the direct street walk when shorter, the times moved by what it saves.
@@ -657,6 +661,6 @@ Tests (`:transit`): `GtfsConverterTest`, `RaptorTest`, `RealtimeTest`,
 `JourneyPhantomCheckTest`, `JourneyWalkTrimmingTest`, `DepartureGroupingTest`, `PhantomDeparturesTest`, `HomeFormattingTest`, `FavoriteGroupsTest`, `SearchStopsUseCaseTest`, `SearchSectionsTest`, `HighlightRangesTest`, `SplitAddressLabelTest`, `ItineraryFormViewModelTest`, `ResultsLabelsTest`, `JourneyTimelineTest`, `StopSheetModelTest`, `DisruptionKindTest`, `DisruptionsScopesTest`, `SearchLinesTest`, `TokenContrastTest`, `LineStopsTest` (seed network), `RecentTripRepositoryTest`, `ShortFrenchDateTest`, `RouteEncodingTest`,
 `LiveApiShapeDecodingTest`, `ErrorMessagesTest`, `ItineraryTimeShiftTest`,
 `JourneyShareTextTest`, `TimetableHourBlocksTest`, `StopDetailFavoritesTest`, `GtfsRtDisruptionRepositoryTest`,
-`DisruptionRelevanceTest`, `StreetWalkPlanningTest`, `JourneyMapModelTest` (+ `JourneyBubblesTest`), `OptionLanesTest`, `LineMapLayersTest`,
+`DisruptionRelevanceTest`, `StreetWalkPlanningTest`, `ItineraryRegressionTest` + `ItinerarySweepTest` (seed network), `JourneyMapModelTest` (+ `JourneyBubblesTest`), `OptionLanesTest`, `LineMapLayersTest`,
 `BoardingQuaysTest` (seed network), `MapBubblesTest`, … (`:transit` also `ServiceAlertsTest`,
 `WalkGraphTest`, `BacsDeLoireTest`, `SncfTrainsTest`, `GtfsPublicationTest`, `SeedManifestTest`) Live, opt-in: `LiveLocalVsPlanAppItineraryTest` (official planner as a reference only).
