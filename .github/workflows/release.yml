@@ -102,9 +102,15 @@ jobs:
           done
           code="$(sed -n 's/^ *versionCode = \([0-9]*\)/\1/p' app/build.gradle.kts)"
           notes="$RUNNER_TEMP/notes.md"
-          for locale in fr-FR en-US; do
+          # French then English, each under its flag, a rule between them.
+          for entry in "fr-FR|🇫🇷 Changements :" "en-US|🇬🇧 Changes:"; do
+            locale="${entry%%|*}"
             f="fastlane/metadata/android/$locale/changelogs/$((code * 10 + 3)).txt"
-            if [ -f "$f" ]; then cat "$f" >> "$notes"; echo >> "$notes"; fi
+            [ -f "$f" ] || continue
+            if [ -s "$notes" ]; then printf -- '---\n\n' >> "$notes"; fi
+            printf '%s\n' "${entry#*|}" >> "$notes"
+            cat "$f" >> "$notes"
+            printf '\n' >> "$notes"
           done
           [ -s "$notes" ] || echo "Version ${GITHUB_REF_NAME#v}" > "$notes"
           cat >> "$notes" <<'EOF'
