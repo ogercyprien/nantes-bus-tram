@@ -1,0 +1,2 @@
+- Itineraries: the price of each journey (1.80 € for a 1h ticket, 10 € with the airport shuttle, one more ticket past an hour, free at the weekend and on the bacs)
+- Journey detail: a "Tarif" row opening which tickets to validate where, and a link to Naolib's fares

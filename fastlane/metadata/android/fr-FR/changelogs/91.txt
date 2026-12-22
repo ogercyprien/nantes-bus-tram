@@ -1,0 +1,2 @@
+- Itinéraires : le prix de chaque trajet (1,80 € pour un ticket 1h, 10 € avec la Navette Aéroport, un ticket de plus au-delà d'une heure, gratuit le week-end et sur les bacs)
+- Détail d'un trajet : une ligne « Tarif » qui ouvre le détail des tickets à valider et un lien vers les tarifs Naolib
