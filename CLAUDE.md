@@ -43,6 +43,18 @@ transit core (GTFS converter, packed network, RAPTOR, SIRI/GTFS-RT parsing, boar
   `app/src/test/.../screenshots/ScreenshotTest.kt` (Robolectric + Roborazzi, 390 × 844 dp, light and
   dark) to `app/build/outputs/roborazzi/*.png` (read them). Excluded from the normal test run; test
   classpath only (the release APK is unchanged). The user installs the APK for the rest (maps, motion).
+- **Store / README screenshots are generated**: `scripts/update-screenshots.sh` renders `resultats`,
+  `recherche`, `accueil`, `trajet` (light) into `fastlane/metadata/android/en-US/images/phoneScreenshots/1-4.png`;
+  the pre-commit hook `.githooks/pre-commit` (`git config core.hooksPath .githooks`) runs it when
+  staged files touch `app/src/main/{java,res}`, the harness or the build files, and stages the PNGs.
+  Renders must stay **deterministic** (a byte change = a screenshot commit): `ScreenshotTest` freezes
+  `Clock.System` at `SCREENSHOT_NOW` (mockk) and the time zone at Europe/Paris; samples never read the real clock.
+  The sample data is **static**: `ScreenshotSamples.kt` (generated, committed: the day, the lines' real
+  colours/modes, the journeys of Commerce to Haluchère at 17:30 as `planJourneys` gave them, rides within
+  the hour marked real-time, `SCREENSHOT_NOW` = 17:28) is frozen from the seed by `ScreenshotSamplesGenerator`,
+  run only on purpose (`SCREENSHOT_SAMPLES=1 ./gradlew :app:testDebugUnitTest --tests '*ScreenshotSamplesGenerator*'
+  --rerun`), so a new timetable never changes the images. Samples read it through `SampleNetwork`; a line
+  they need goes into the generator's `LINES`. Never hand-typed hex codes or invented journeys.
 - Live opt-in tests: `LIVE_API=1 ./gradlew --no-daemon :app:testDebugUnitTest --tests '*Live…*' --rerun`
   (`--rerun`: env vars aren't task inputs).
 - `.gitignore` excludes build/`.gradle`/`.kotlin`, `local.properties`, APKs and the `oeffi/` reference

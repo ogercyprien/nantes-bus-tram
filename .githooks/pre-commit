@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# Regenerates the store / README screenshots when a commit may change how the UI looks, and adds
+# them to the commit. Enable once per clone: git config core.hooksPath .githooks
+# Skip once: SKIP_SCREENSHOTS=1 git commit … (or git commit --no-verify).
+# Renders the working tree, not the index: unstaged UI changes show in the screenshots.
+set -euo pipefail
+[ -z "${SKIP_SCREENSHOTS:-}" ] || exit 0
+
+git diff --cached --name-only |
+    grep -qE '^(app/src/main/(java|res)/|app/src/test/java/com/bustramnantes/app/screenshots/|app/build\.gradle\.kts$|gradle/libs\.versions\.toml$|scripts/update-screenshots\.sh$)' ||
+    exit 0
+
+echo "pre-commit: rendering the store screenshots..."
+if ! scripts/update-screenshots.sh; then
+    echo "pre-commit: screenshot rendering failed; fix it, or commit with SKIP_SCREENSHOTS=1" >&2
+    exit 1
+fi
+git add -A fastlane/metadata/android/en-US/images/phoneScreenshots
