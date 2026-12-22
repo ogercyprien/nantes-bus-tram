@@ -24,7 +24,9 @@ transit core (GTFS converter, packed network, RAPTOR, SIRI/GTFS-RT parsing, boar
   + outputs; the GTFS/bacs/SNCF/OSM inputs are archived on the GitHub release `seed-<hash of inputs>`
   (upload `build/seed-inputs/` after a `buildSeed`: the portal keeps only the current GTFS). File
   names matter: the GTFS file name is the feed id, the extract's name is stored in the walk graph.
-  `SeedManifestTest` checks the committed files against the manifest. Without `-Pgtfs` buildSeed
+  `SeedManifestTest` checks the committed files against the manifest. The manifest also records the
+  Naolib GTFS's fares (`fares`: `fare_attributes` + `fare_rules`, `verifySeed` checks them too) and
+  `FaresManifestTest` checks the hard-coded prices against them (see Fares below). Without `-Pgtfs` buildSeed
   downloads the current GTFS as `<publication key>.zip` (and the SNCF GTFS as `sncf-gtfs-<feed_version>.zip`). The F-Droid recipe `scanignore`s the seed
   files, pointing at the manifest (its scanner flags them as binaries).
 - **Seed refresh + release on merge (CI)**: `.github/workflows/seed-refresh.yml` runs daily;
@@ -77,6 +79,7 @@ transit core (GTFS converter, packed network, RAPTOR, SIRI/GTFS-RT parsing, boar
 | Disruption notices | **Okina GTFS-RT Alerts** (shares the GTFS-RT budget) | `GtfsRtDisruptionRepository` |
 | Map lines / labels | **our own line map** from the GTFS + OSM ride paths, bundled + rebuilt on the device | `:transit` `lines/`, `LineMapLayers` |
 | Addresses | Géoplateforme | `GeocodingRepositoryImpl` |
+| Journey price | hard-coded Naolib fares (valid as of 2026-07-01), checked against the GTFS `fare_attributes` by `FaresManifestTest` | `domain/util/JourneyFare.kt`, `:transit` `fares/` |
 
 The official app's backends - plan-app APIs (board, timetables, itineraries, autocomplete) and the
 Flowbird MaaS API - are **not used**: they were reverse-engineered only as references to measure the
@@ -343,7 +346,27 @@ timetable. Real time = SIRI + GTFS-RT only. Since 2026-11 not even the plan-app 
   puis 10:42, 10:51" for the first ride, merged with the card's group (above; real-time in the
   primary colour, phantoms struck through);
   each leg card in the detail: "Ensuite : …". Cards also show walk minutes beside the walk icons.
-- Navibus = GTFS ferry mode (`TransportMode.FERRY`, N1/N2/N3); NA/NC/NN/NO/NS are night buses.
+- Navibus = GTFS ferry mode (`TransportMode.FERRY`, N1/N2/N3); NC/NN/NO/NS are night buses; NA is the
+  airport shuttle (Navette Aéroport, a bus with its own 10 € ticket).
+- **Fares** (`domain/util/JourneyFare.kt`, `journeyFare`, pure, `JourneyFareTest`): what a journey
+  costs an occasional rider (tickets, no subscription). Prices in `:transit` `fares/NaolibFares`
+  (**valid as of 2026-07-01**, they change every 1 July; source
+  https://naolib.fr/fr/tarifs/transports-en-commun/tickets and the yearly open dataset
+  `244400404_transports-en-commun-naolib-tarifs-<date>`): Ticket 1h 1,80 €, Ticket Navette Aéroport
+  10 €. Rides in boarding order: a bac is free; a ride other than NA boarding on Saturday/Sunday
+  (Paris time) is free (weekday public holidays are not); a paid ride boarding < 60 min after the
+  current ticket's first validation rides on it (the TER / tram-train in the métropole takes the same
+  ticket), else a new ticket; NA needs the 10 € ticket, valid 1 h on the whole network, so NA inside
+  a 1h ticket's hour turns that ticket into the shuttle's (10 €, not 11,80 €). The hour is checked at
+  boarding (the GTFS `transfer_duration`; naolib.fr says no more). A walk has no price (null).
+  UI: the card's summary line ends with the price ("De Commerce · direct · 3 min de marche · 1,80 €",
+  before the arrive-by margin; the card shortens the stop name until the line fits its two lines, so
+  the price is never cut), the detail's "Tarif · 1,80 €" row (`FareRow`, `fareNote` on a second line
+  when unusual) opens `FareSheet` (`fareSheetModel`: each ticket and the ride it is validated on, the
+  free rides and why, the short rules, a link to naolib.fr's fares). **Price check**: `buildSeed`
+  records the GTFS fares in `seed-manifest.json`; `FaresManifestTest` fails when they differ from
+  `NaolibFares` or when a line other than NA gets another fare, so the daily seed refresh opens a
+  draft PR listing that failure when Naolib changes its prices (the GTFS may lag 1 July by a few weeks).
 
 ### Bacs de Loire (B1 Basse-Indre ↔ Indret, B2 Couëron ↔ Le Pellerin)
 - Département de Loire-Atlantique, free, used by the official planner, **absent from the Naolib GTFS**.
@@ -658,7 +681,7 @@ Map with our own drawing of the Naolib lines (side by side, from GTFS + OSM, off
 and the open stop's quays with "where to board" bubbles (also at every boarding/alighting quay on the itinerary maps);
 one-field search (stops, lines and addresses, opened from Accueil and Plan) with a line sheet; stop detail with all lines/directions (terminus-aware),
 "Provisoire" boards and short-run labels; theoretical timetables (local); itinerary results and journey detail on a map (street-accurate ride
-paths from OSM, side-by-side lanes for shared paths); favorites (stop / stop+line /
+paths from OSM, side-by-side lanes for shared paths) with each journey's price (tickets, free weekends and bacs); favorites (stop / stop+line /
 stop+line+direction) with per-departure line badges; home widget (one awaited SIRI request per refresh
 for all widgets); **on-device itinerary planning** (Maintenant / Partir à / Arriver à, "Arriver plus tôt
 / plus tard" ±15 min via `domain/util/shiftItineraryTime`, handed back to the itinerary form through the
@@ -673,6 +696,6 @@ Tests (`:transit`): `GtfsConverterTest`, `RaptorTest`, `RealtimeTest`,
 `JourneyPhantomCheckTest`, `JourneyWalkTrimmingTest`, `DepartureGroupingTest`, `PhantomDeparturesTest`, `HomeFormattingTest`, `FavoriteGroupsTest`, `SearchStopsUseCaseTest`, `SearchSectionsTest`, `HighlightRangesTest`, `SplitAddressLabelTest`, `ItineraryFormViewModelTest`, `ResultsLabelsTest`, `JourneyTimelineTest`, `StopSheetModelTest`, `DisruptionKindTest`, `DisruptionsScopesTest`, `SearchLinesTest`, `TokenContrastTest`, `LineStopsTest` (seed network), `RecentTripRepositoryTest`, `ShortFrenchDateTest`, `RouteEncodingTest`,
 `LiveApiShapeDecodingTest`, `ErrorMessagesTest`, `ItineraryTimeShiftTest`,
 `JourneyShareTextTest`, `TimetableHourBlocksTest`, `StopDetailFavoritesTest`, `GtfsRtDisruptionRepositoryTest`,
-`DisruptionRelevanceTest`, `StreetWalkPlanningTest`, `ItineraryRegressionTest` + `ItinerarySweepTest` (seed network), `JourneyMapModelTest` (+ `JourneyBubblesTest`), `OptionLanesTest`, `LineMapLayersTest`,
+`DisruptionRelevanceTest`, `JourneyFareTest`, `StreetWalkPlanningTest`, `ItineraryRegressionTest` + `ItinerarySweepTest` (seed network), `JourneyMapModelTest` (+ `JourneyBubblesTest`), `OptionLanesTest`, `LineMapLayersTest`,
 `BoardingQuaysTest` (seed network), `MapBubblesTest`, … (`:transit` also `ServiceAlertsTest`,
-`WalkGraphTest`, `BacsDeLoireTest`, `SncfTrainsTest`, `GtfsPublicationTest`, `SeedManifestTest`) Live, opt-in: `LiveLocalVsPlanAppItineraryTest` (official planner as a reference only).
+`WalkGraphTest`, `BacsDeLoireTest`, `SncfTrainsTest`, `GtfsPublicationTest`, `SeedManifestTest`, `FaresManifestTest`) Live, opt-in: `LiveLocalVsPlanAppItineraryTest` (official planner as a reference only).

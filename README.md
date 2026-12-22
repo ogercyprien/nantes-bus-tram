@@ -44,6 +44,7 @@ it once per clone with `git config core.hooksPath .githooks`; skip it once with
 | Ride paths on itinerary maps | OpenStreetMap bus/tram/rail ways and Naolib route relations (same extract, ODbL), one street path per stop-to-stop hop, stored in `network.bin` |
 | Map line drawing / labels | Our own line map, drawn from the GTFS and the OSM ride paths (lines side by side, LOOM-style), bundled as `assets/seed/line_map.bin` and rebuilt on the device after a GTFS refresh; labels in Noto Sans (SIL OFL), bundled |
 | Addresses | Géoplateforme (geopf.fr) |
+| Journey price | Naolib fares (naolib.fr, valid as of 2026-07-01), checked against the GTFS `fare_attributes.txt` by `FaresManifestTest` |
 | Basemap | OpenStreetMap |
 
 `SOURCES.md` documents every source in detail (endpoints, ids, limits, measurements).

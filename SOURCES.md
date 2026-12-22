@@ -42,6 +42,7 @@ throwaway; the methodology is described inline so it can be redone.
 | Itinerary place autocomplete | `api/autocomplete/itinerary` | — | local stops + Géoplateforme (**used**) | |
 | Address geocoding | — | — | Géoplateforme (**used**) | |
 | Map line drawing | raster tiles v5 (reference only) | - | GTFS patterns + OSM ride paths (**used**, our own line map) | Since 2026-11 the app draws its own lanes (`transit/.../lines/README.md`); GTFS `shapes.txt` is useless (one point per stop) |
+| Fares (ticket prices) | — | — | GTFS `fare_attributes` / `fare_rules` (checked), yearly tariff dataset, naolib.fr rules (**used**, hard-coded) | §6d |
 | Map line labels / hit-testing | vector tiles `network` layer (unused) | - | our line map (**used**) | Labels placed on our lanes, fonts bundled |
 
 **One prediction engine.** Measured 2026-10-05: the official app board and the MaaS timetable carry
@@ -537,6 +538,55 @@ listing uses its own private key; not for reuse.
   planner also uses P2 (Nantes -> Couëron, §2.5): every regional train, not only the C lines.
 - No real time used (SNCF has GTFS-RT / SIRI Lite feeds, on transport.data.gouv.fr's proxy; not
   wired in).
+
+## 6d. Fares (checked 2026-12-22) - used
+
+The journey price shown by the app is computed on the device (`domain/util/JourneyFare.kt`) from
+hard-coded prices (`:transit` `fares/NaolibFares`, **valid as of 2026-07-01**: prices change every
+1 July).
+
+**Sources:**
+- **Prices:** https://naolib.fr/fr/tarifs/transports-en-commun/tickets (official), and the open dataset
+  https://data.nantesmetropole.fr/explore/dataset/244400404_transports-en-commun-naolib-tarifs-01072026/.
+  The dataset has 44 rows (`type_tarif` / `libelle_tarif` / `montant`) and a new id each year.
+  Occasional rider fares:
+
+  | Ticket | Price |
+  |---|---|
+  | Ticket unité (1h) | 1,80 € |
+  | Bought on board | 2,50 € (not on Busway 4/5) |
+  | Carnet of 10 | 17,80 € |
+  | Ticket 24h | 6,80 € |
+  | Ticket 24h for 4 people | 15 € |
+  | Ticket Navette Aéroport | 10 € |
+  | Ticket A/R P+R | 4,50 € |
+  | Formule sur mesure | 1,70 € per trip |
+
+  Monthly: 67 €, or 40 / 31 / 19 / 37 € for the under-26 / under-18 / under-12 / over-60 bands.
+  Annual formule illimitée: 565 €. The tarification solidaire is by quotient familial.
+- **GTFS (Naolib feed):**
+  - `fare_attributes.txt`: `FR_NAOLIB:Fare:TICKET_UNITE` 1.80 EUR and `FR_NAOLIB:Fare:NAVETTE_AEROPORT`
+    10.00 EUR, both `transfer_duration` 3600.
+  - `fare_rules.txt`: `Line:NA` has the shuttle fare, the 95 other routes the 1h ticket.
+  - The bacs' GTFS: `TARIF_GRATUIT` 0.00.
+  - The SNCF GTFS: no fares. Inside the métropole the Naolib ticket applies.
+- **Rules naolib.fr states:**
+  - **1h ticket and 24h ticket:** valid on tram, Busway, bus, Navibus and the TER between two of the
+    16 métropole stations (validators "en gare ou à quai"), not on the airport shuttle.
+  - **Shuttle ticket:** valid 1 h on the whole network.
+  - **Weekend:** free from Saturday 00:00 to Sunday 23:59, TER in the métropole included, except the
+    shuttle. Weekday public holidays are not free.
+  - **Bacs:** free.
+  - **Not stated for the 1h ticket:** whether the hour is checked at boarding or the trip must end
+    within it. Only the SMS ticket's conditions (art. 10.9) require the trip to end within the hour.
+    The app checks at boarding, as the GTFS `transfer_duration` means.
+
+**Price check:**
+- `buildSeed` writes the Naolib GTFS fares into `transit/seed/seed-manifest.json` (`fares`), and
+  `verifySeed` checks that entry too.
+- `FaresManifestTest` compares the manifest's fares with `NaolibFares`. It also fails when a fare is
+  added or a line other than NA leaves the 1h ticket.
+- The daily seed refresh therefore opens a failing draft PR when Naolib's GTFS changes its prices.
 
 ## 7. Other open sources in use
 

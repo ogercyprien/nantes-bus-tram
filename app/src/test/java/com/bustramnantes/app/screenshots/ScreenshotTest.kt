@@ -44,6 +44,11 @@ import com.bustramnantes.app.presentation.itinerary.ItineraryEndpointsUiState
 import com.bustramnantes.app.presentation.itinerary.ItinerarySort
 import com.bustramnantes.app.presentation.itinerary.JourneyDetailHeader
 import com.bustramnantes.app.presentation.itinerary.JourneySummaryCard
+import com.bustramnantes.app.presentation.itinerary.FareRow
+import com.bustramnantes.app.presentation.itinerary.FareSheetContent
+import com.bustramnantes.app.presentation.itinerary.fareSheetModel
+import com.bustramnantes.app.presentation.itinerary.arrivalMarginText
+import com.bustramnantes.app.domain.util.journeyFare
 import com.bustramnantes.app.presentation.itinerary.JourneyTimelineView
 import com.bustramnantes.app.presentation.itinerary.TimelineActions
 import com.bustramnantes.app.presentation.itinerary.journeyTimeline
@@ -72,6 +77,7 @@ import io.mockk.mockkObject
 import io.mockk.unmockkObject
 import kotlinx.datetime.Clock
 import kotlinx.datetime.Instant
+import kotlinx.datetime.TimeZone
 import org.junit.After
 import org.junit.Before
 import org.junit.Rule
@@ -272,6 +278,31 @@ class ScreenshotTest {
             androidx.compose.foundation.layout.Spacer(Modifier.padding(top = 16.dp))
             JourneyTimelineView(nodes = journeyTimeline(journey, ResultatsScreenshots.FROM, ResultatsScreenshots.TO), actions = TimelineActions(onStopClick = {}))
         }
+    }
+
+    /**
+     * The fare: a card whose summary line is too long for its two lines (the stop name is shortened,
+     * the price stays), the detail's fare row, and the fare sheet of that journey (two 1h tickets).
+     */
+    @Test
+    fun tarif() = screenshot("tarif") {
+        val journey = FareScreenshots.overAnHour
+        Column(modifier = Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            JourneySummaryCard(
+                journey = journey, onClick = {}, departures = FareScreenshots.overAnHourDepartures,
+                arrivalNote = arrivalMarginText(12), onDepartureClick = {},
+            )
+            FareRow(journeyFare(journey)!!, onClick = {})
+        }
+        FareSheetContent(fareSheetModel(journeyFare(journey)!!, TimeZone.of("Europe/Paris")))
+    }
+
+    /** The fare sheet of a Saturday journey: a free bac and train, then the airport shuttle's ticket. */
+    @Test
+    fun tarifWeekEnd() = screenshot("tarif-week-end") {
+        val fare = journeyFare(FareScreenshots.weekendAirport)!!
+        FareRow(fare, onClick = {}, modifier = Modifier.padding(horizontal = 16.dp))
+        FareSheetContent(fareSheetModel(fare, TimeZone.of("Europe/Paris")))
     }
 
     @Test

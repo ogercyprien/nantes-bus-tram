@@ -31,6 +31,12 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import com.bustramnantes.app.domain.util.formatFare
+import com.bustramnantes.app.domain.util.journeyFare
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
@@ -56,8 +62,9 @@ import com.bustramnantes.app.presentation.common.components.LineBadgeSize
  * the primary colour when that route is highlighted on the results map:
  * 1. "17:41 → 17:51" in large, the duration on the right;
  * 2. the legs: badges, walk icons with their minutes, chevrons between them ([ModeSequenceRow]);
- * 3. "De Commerce · direct · 3 min de marche" ([cardSummaryLine]), plus the arrive-by margin
- *    ([arrivalNote]);
+ * 3. "De Commerce · direct · 3 min de marche · 1,80 €" ([cardSummaryLine]: the price for a ticket
+ *    buyer, [journeyFare]), plus the arrive-by margin ([arrivalNote]); a stop name too long for the
+ *    two lines is shortened so the price stays visible;
  * 4. the most relevant disruption, one line;
  * 5. the route's other runs as [TimePill]s after "Puis" ("Plus tôt" in arrive-by): a pill that is
  *    a journey of the list opens it ([onDepartureClick]), the others are plain.
@@ -118,17 +125,29 @@ fun JourneySummaryCard(
                     disruptedLegs = disrupted.toSet(),
                     modifier = Modifier.padding(top = 8.dp),
                 )
+                val stopName = departures?.stopName
+                val fare = remember(journey) { journeyFare(journey)?.let(::formatFare) }
+                // Lowered while the line overflows its two lines, so the price is never cut off.
+                var stopMaxChars by remember(journey, stopName, arrivalNote) { mutableStateOf<Int?>(null) }
                 Text(
                     text = cardSummaryLine(
-                        boardingStop = departures?.stopName,
+                        boardingStop = stopName,
                         transferCount = journey.transferCount,
                         walkingMinutes = totalWalkingMinutes(journey.sections),
                         margin = arrivalNote,
+                        fare = fare,
+                        stopMaxChars = stopMaxChars,
                     ),
                     fontSize = 13.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
+                    onTextLayout = { layout ->
+                        val current = stopMaxChars ?: stopName?.length ?: 0
+                        if (layout.hasVisualOverflow && current > MIN_STOP_CHARS) {
+                            stopMaxChars = (current - 3).coerceAtLeast(MIN_STOP_CHARS)
+                        }
+                    },
                     modifier = Modifier.padding(top = 6.dp),
                 )
                 disrupted.firstOrNull()?.let { leg ->
@@ -181,6 +200,9 @@ fun JourneySummaryCard(
         }
     }
 }
+
+/** The shortest the card shortens a boarding stop's name to ("De Halu…"). */
+private const val MIN_STOP_CHARS = 6
 
 /**
  * "10:35 de Commerce, puis 10:42, 10:51" ([withOwn]) or "Ensuite : 10:42, 10:51" (the detail view,

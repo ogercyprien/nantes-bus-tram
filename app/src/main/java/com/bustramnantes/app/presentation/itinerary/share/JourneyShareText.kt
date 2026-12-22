@@ -71,8 +71,8 @@ data class CalendarEventSpec(
 
 /**
  * `"Bus C2"` / `"Tram 1"` / `"Navibus N2"`, from the GTFS `route_type`: the Navibus boats (N1/N2/N3)
- * are type 4 ([TransportMode.FERRY]) - never guess from a leading "N", NA/NC/NN/NO/NS are night
- * *buses*. Busway lines read as "Bus", which they are. A train's line name already says it ("TER C4").
+ * are type 4 ([TransportMode.FERRY]) - never guess from a leading "N": NC/NN/NO/NS are night
+ * *buses*, NA the airport shuttle (a bus too). Busway lines read as "Bus", which they are. A train's line name already says it ("TER C4").
  */
 fun transitLabel(section: JourneySection.Transit): String {
     val mode = when (section.transportMode) {

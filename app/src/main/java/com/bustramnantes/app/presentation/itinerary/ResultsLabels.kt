@@ -69,13 +69,27 @@ fun arrivalMarginText(minutes: Int): String =
     if (minutes <= 0) "arrivée à l'heure demandée" else "arrivée $minutes min avant l'heure demandée"
 
 /**
- * A result card's third line: "De Commerce · direct · 3 min de marche" (the boarding stop, the
- * transfers, the walking when there is some), and the arrive-by margin when given.
+ * A result card's third line: "De Commerce · direct · 3 min de marche · 1,80 €" (the boarding stop,
+ * the transfers, the walking when there is some, the price - [formatFare], null for a walk), and the
+ * arrive-by margin when given. The price comes before the margin so that a line too long for the
+ * card loses the margin first; [stopMaxChars] shortens the stop name ("De Haluchère - Bati…"), which
+ * the card lowers until the line fits its two lines, so the price is never the part cut off.
  */
-fun cardSummaryLine(boardingStop: String?, transferCount: Int, walkingMinutes: Long, margin: String? = null): String =
+fun cardSummaryLine(
+    boardingStop: String?,
+    transferCount: Int,
+    walkingMinutes: Long,
+    margin: String? = null,
+    fare: String? = null,
+    stopMaxChars: Int? = null,
+): String =
     listOfNotNull(
-        boardingStop?.takeIf { it.isNotBlank() }?.let { "De $it" },
+        boardingStop?.takeIf { it.isNotBlank() }?.let { "De ${shortened(it, stopMaxChars)}" },
         if (transferCount == 0) "direct" else formatTransferCount(transferCount),
         walkingMinutes.takeIf { it > 0 }?.let { "${formatJourneyDuration((it * 60).toInt())} de marche" },
+        fare,
         margin,
     ).joinToString(" · ")
+
+private fun shortened(name: String, maxChars: Int?): String =
+    if (maxChars == null || name.length <= maxChars) name else name.take(maxChars.coerceAtLeast(1)).trimEnd() + "\u2026"

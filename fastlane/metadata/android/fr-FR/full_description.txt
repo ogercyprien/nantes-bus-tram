@@ -16,7 +16,8 @@ Fonctionnalités :
 * Favoris : enregistrez un arrêt complet, une seule ligne, ou une ligne +
   direction précise.
 * Un widget d'écran d'accueil affichant les prochains passages d'un arrêt favori.
-* Calcul d'itinéraire entre deux points, directement sur le téléphone.
+* Calcul d'itinéraire entre deux points, directement sur le téléphone, avec le
+  prix de chaque trajet (tickets nécessaires, gratuité du week-end et des bacs).
 * Hors ligne d'abord : les arrêts, les lignes et les horaires (données ouvertes
   GTFS de Nantes Métropole) sont fournis avec l'application et mis à jour
   automatiquement, afin que la carte, la recherche, les horaires et les

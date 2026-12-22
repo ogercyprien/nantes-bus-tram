@@ -57,6 +57,15 @@ class ResultsLabelsTest {
         assertEquals("De Commerce · direct · 3 min de marche", cardSummaryLine("Commerce", 0, 3))
         assertEquals("De Commerce · 1 correspondance", cardSummaryLine("Commerce", 1, 0))
         assertEquals("direct · arrivée à l'heure demandée", cardSummaryLine(null, 0, 0, arrivalMarginText(0)))
+        assertEquals("De Commerce · direct · 1,80\u00A0€", cardSummaryLine("Commerce", 0, 0, fare = "1,80\u00A0€"))
+        // The price comes before the arrive-by margin, so a too-long line loses the margin first.
+        assertEquals(
+            "De Commerce · direct · 3 min de marche · Gratuit · arrivée à l'heure demandée",
+            cardSummaryLine("Commerce", 0, 3, arrivalMarginText(0), fare = "Gratuit"),
+        )
+        // The card shortens the stop name until the line fits.
+        assertEquals("De Haluchère\u2026 · direct · 10\u00A0€", cardSummaryLine("Haluchère - Batignolles", 0, 0, fare = "10\u00A0€", stopMaxChars = 10))
+        assertEquals("De Commerce · direct", cardSummaryLine("Commerce", 0, 0, stopMaxChars = 10))
         assertEquals("Voir 4 itinéraires", filtersApplyLabel(4))
         assertEquals("Aucun itinéraire avec ces filtres", filtersApplyLabel(0))
         assertEquals("Voir les résultats", filtersApplyLabel(null))

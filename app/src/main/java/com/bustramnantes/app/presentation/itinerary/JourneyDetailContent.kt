@@ -49,6 +49,7 @@ import com.bustramnantes.app.domain.model.Disruption
 import com.bustramnantes.app.domain.model.Journey
 import com.bustramnantes.app.domain.model.JourneySection
 import com.bustramnantes.app.domain.model.Line
+import com.bustramnantes.app.domain.util.journeyFare
 import com.bustramnantes.app.presentation.common.theme.tabular
 import com.bustramnantes.app.presentation.itinerary.share.JourneyShareIntents
 import com.bustramnantes.app.presentation.itinerary.share.JourneyShareSheet
@@ -119,6 +120,7 @@ fun JourneyDetailContent(
 
     val nodes = remember(journey, fromLabel, toLabel) { journeyTimeline(journey, fromLabel, toLabel) }
     var shareSheet by rememberSaveable { mutableStateOf<String?>(null) } // null, "share" or "calendar"
+    var showFareSheet by rememberSaveable { mutableStateOf(false) }
     val actions = TimelineActions(
         onStopClick = onStopClick,
         timetableRoute = { timetableRoutes[it] },
@@ -137,6 +139,7 @@ fun JourneyDetailContent(
                     journey = journey,
                     onCalendar = { shareSheet = "calendar" },
                     onShare = { shareSheet = "share" },
+                    onFareClick = { showFareSheet = true },
                 )
                 Spacer(modifier = Modifier.height(16.dp))
             }
@@ -162,6 +165,11 @@ fun JourneyDetailContent(
                     .drawWithContent { captureLayer.record { this@drawWithContent.drawContent() } },
             )
         }
+    }
+
+    if (showFareSheet) {
+        val fare = remember(journey) { journeyFare(journey) }
+        if (fare != null) FareSheet(fare = fare, onDismiss = { showFareSheet = false }) else showFareSheet = false
     }
 
     shareSheet?.let { mode ->
@@ -223,6 +231,8 @@ private fun JourneyShareImageContent(
 /**
  * "17:27 → 17:37" (24 sp, tabular) over "11 min · direct · 3 min de marche"; on the right, apart
  * from the times, the calendar and share disc buttons ([onCalendar], [onShare]; none in the image).
+ * Under them the fare row ([FareRow], "Tarif · 1,80 €", [journeyFare]; none for a walk), opening
+ * the [FareSheet] through [onFareClick] (not clickable in the image).
  */
 @Composable
 internal fun JourneyDetailHeader(
@@ -230,42 +240,47 @@ internal fun JourneyDetailHeader(
     modifier: Modifier = Modifier,
     onCalendar: (() -> Unit)? = null,
     onShare: (() -> Unit)? = null,
+    onFareClick: (() -> Unit)? = null,
 ) {
-    Row(modifier = modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Column(modifier = Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+    val fare = remember(journey) { journeyFare(journey) }
+    Column(modifier = modifier.fillMaxWidth()) {
+        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(modifier = Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = formatClockTime(journey.departureTime),
+                        style = MaterialTheme.typography.headlineSmall.tabular(),
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Icon(
+                        Icons.AutoMirrored.Filled.ArrowForward,
+                        contentDescription = "à",
+                        tint = MaterialTheme.colorScheme.outline,
+                        modifier = Modifier.padding(horizontal = 6.dp).size(20.dp),
+                    )
+                    Text(
+                        text = formatClockTime(journey.arrivalTime),
+                        style = MaterialTheme.typography.headlineSmall.tabular(),
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
                 Text(
-                    text = formatClockTime(journey.departureTime),
-                    style = MaterialTheme.typography.headlineSmall.tabular(),
-                    fontWeight = FontWeight.Bold,
-                )
-                Icon(
-                    Icons.AutoMirrored.Filled.ArrowForward,
-                    contentDescription = "à",
-                    tint = MaterialTheme.colorScheme.outline,
-                    modifier = Modifier.padding(horizontal = 6.dp).size(20.dp),
-                )
-                Text(
-                    text = formatClockTime(journey.arrivalTime),
-                    style = MaterialTheme.typography.headlineSmall.tabular(),
-                    fontWeight = FontWeight.Bold,
+                    text = listOfNotNull(
+                        formatJourneyDuration(journey.totalDurationSeconds),
+                        if (journey.transferCount == 0) "direct" else formatTransferCount(journey.transferCount),
+                        totalWalkingMinutes(journey.sections).takeIf { it > 0 }?.let { "$it min de marche" },
+                    ).joinToString(" · "),
+                    fontSize = 14.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            Text(
-                text = listOfNotNull(
-                    formatJourneyDuration(journey.totalDurationSeconds),
-                    if (journey.transferCount == 0) "direct" else formatTransferCount(journey.transferCount),
-                    totalWalkingMinutes(journey.sections).takeIf { it > 0 }?.let { "$it min de marche" },
-                ).joinToString(" · "),
-                fontSize = 14.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            if (onCalendar != null) DiscButton(Icons.Outlined.Event, "Ajouter au calendrier", onCalendar)
+            if (onShare != null) {
+                Spacer(Modifier.width(8.dp))
+                DiscButton(Icons.Outlined.Share, "Partager", onShare)
+            }
         }
-        if (onCalendar != null) DiscButton(Icons.Outlined.Event, "Ajouter au calendrier", onCalendar)
-        if (onShare != null) {
-            Spacer(Modifier.width(8.dp))
-            DiscButton(Icons.Outlined.Share, "Partager", onShare)
-        }
+        fare?.let { FareRow(it, modifier = Modifier.padding(top = 4.dp), onClick = onFareClick) }
     }
 }
 

@@ -13,7 +13,8 @@ Features:
 * Stop detail with all lines and directions and the next real-time departures.
 * Favourites: save a whole stop, a single line, or a specific line + direction.
 * A home-screen widget showing the next departures for a favourite stop.
-* Itinerary planning between two points, computed on the phone.
+* Itinerary planning between two points, computed on the phone, with the price
+  of each journey (tickets needed, free weekends and bacs).
 * Offline-first: stops, lines and timetables (Nantes Métropole open-data GTFS)
   are bundled with the app and updated automatically, so the map, search,
   timetables and itineraries work without a connection.
