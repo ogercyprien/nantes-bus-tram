@@ -1,6 +1,7 @@
 package com.bustramnantes.transit.tools
 
 import com.bustramnantes.transit.NetworkFormat
+import com.bustramnantes.transit.fares.GtfsFares
 import com.bustramnantes.transit.RideShapes
 import com.bustramnantes.transit.gtfs.BacsDeLoire
 import com.bustramnantes.transit.gtfs.GtfsConverter
@@ -16,6 +17,7 @@ import com.bustramnantes.transit.walk.WalkGraphFormat
 import com.bustramnantes.transit.withFootpaths
 import com.bustramnantes.transit.withRideShapes
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
@@ -57,6 +59,10 @@ import java.security.MessageDigest
  * the Plan tab). Nothing is carried over from a previous seed, so the output depends on the
  * inputs alone. The walking graph embeds the extract's file name, the network the GTFS file name
  * (its feed id): keep both names.
+ *
+ * The manifest also records the Naolib GTFS's fares (`fares`, [faresJson]): `FaresManifestTest`
+ * checks the app's hard-coded prices ([com.bustramnantes.transit.fares.NaolibFares]) against them,
+ * so a new publication with new prices fails the daily seed refresh's tests.
  */
 fun main(args: Array<String>) {
     val opts = args.drop(1).associate { it.substringBefore('=') to it.substringAfter('=', "") }
@@ -182,6 +188,7 @@ private fun buildSeed(layout: SeedLayout, opts: Map<String, String>) {
         put("archiveDownload", "$repo/releases/download/$tag/")
         put("feedId", network.feedId)
         put("networkValidity", "${network.validFrom}..${network.validUntil}")
+        put("fares", faresJson(gtfs))
         put(
             "inputs",
             buildJsonArray {
@@ -268,6 +275,10 @@ private fun verifySeed(layout: SeedLayout, opts: Map<String, String>) {
         byRole[role] = file
     }
 
+    val fares = faresJson(byRole.getValue("gtfs"))
+    check(fares == manifest["fares"]) { "GTFS fares differ from the manifest's: $fares" }
+    println("fares  ok  ${fares.size} fares")
+
     val out = File(layout.root, "build/seed-verify").apply { deleteRecursively() }
     runPipeline(byRole.getValue("osm"), byRole.getValue("gtfs"), byRole.getValue("bacs"), byRole.getValue("trains"), out)
 
@@ -283,6 +294,35 @@ private fun verifySeed(layout: SeedLayout, opts: Map<String, String>) {
     }
     check(failures.isEmpty()) { "seed not reproduced: $failures" }
     println("seed verified: every output rebuilt byte for byte from the archived inputs")
+}
+
+/**
+ * The fares of the Naolib [gtfs] ([GtfsFares], fares v1) as the manifest records them, sorted by id:
+ * `id`, `priceCents`, `currency`, `transferDurationSeconds`, and the routes - listed (`routes`) for
+ * every fare but the one covering the most routes, which says `allOtherRoutes: true` (95 of 96
+ * routes are the 1h ticket's: listing them would only bury the exceptions). Only the Naolib feed:
+ * the bacs' feed has one free fare, the SNCF one none.
+ */
+private fun faresJson(gtfs: File): JsonArray {
+    val fares = GtfsFares.read(GtfsSource.zip(gtfs))
+    val widest = fares.maxByOrNull { it.routes.size }?.takeIf { it.routes.isNotEmpty() }
+    return buildJsonArray {
+        for (fare in fares) {
+            add(
+                buildJsonObject {
+                    put("id", fare.id)
+                    put("priceCents", fare.priceCents)
+                    put("currency", fare.currency)
+                    fare.transferDurationSeconds?.let { put("transferDurationSeconds", it) }
+                    if (fare === widest) {
+                        put("allOtherRoutes", true)
+                    } else {
+                        put("routes", buildJsonArray { fare.routes.forEach { add(kotlinx.serialization.json.JsonPrimitive(it)) } })
+                    }
+                },
+            )
+        }
+    }
 }
 
 /** [file], copied into [dir] unless it is already there (the inputs to archive, gathered in one place). */

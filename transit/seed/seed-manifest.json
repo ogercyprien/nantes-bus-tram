@@ -4,6 +4,24 @@
     "archiveDownload": "https://github.com/ogercyprien/nantes-bus-tram/releases/download/seed-69aaa45e9d1c/",
     "feedId": "0cc0469a72de54ee045cb66d1a21de9e_2026-12-03_2027-03-07",
     "networkValidity": "2026-12-03..2027-03-07",
+    "fares": [
+        {
+            "id": "FR_NAOLIB:Fare:NAVETTE_AEROPORT",
+            "priceCents": 1000,
+            "currency": "EUR",
+            "transferDurationSeconds": 3600,
+            "routes": [
+                "FR_NAOLIB:Line:NA"
+            ]
+        },
+        {
+            "id": "FR_NAOLIB:Fare:TICKET_UNITE",
+            "priceCents": 180,
+            "currency": "EUR",
+            "transferDurationSeconds": 3600,
+            "allOtherRoutes": true
+        }
+    ],
     "inputs": [
         {
             "role": "gtfs",
