@@ -17,19 +17,19 @@ import com.bustramnantes.app.presentation.home.FavoriteCardUiState
 import com.bustramnantes.app.presentation.home.HomeDisruptionsUiState
 import com.bustramnantes.app.presentation.home.HomeNearbyUiState
 import com.bustramnantes.app.presentation.home.HomeUiState
-import kotlinx.datetime.Clock
+import com.bustramnantes.app.screenshots.ScreenshotTest.Companion.SCREENSHOT_NOW
 import kotlin.time.Duration.Companion.minutes
 
 /** Hand-made Accueil states for [ScreenshotTest], close to the design's `Accueil.dc.html`. */
 internal object AccueilScreenshots {
-    private val now = Clock.System.now()
+    private val now = SCREENSHOT_NOW
 
-    private val tram2 = Line("FR_NAOLIB:Line:2", "2", "", "E2001A", "FFFFFF", TransportMode.TRAM)
-    private val c1 = Line("FR_NAOLIB:Line:C1", "C1", "", "C8102E", "FFFFFF", TransportMode.BUS)
-    private val c2 = Line("FR_NAOLIB:Line:C2", "C2", "", "F39200", "FFFFFF", TransportMode.BUS)
-    private val l26 = Line("FR_NAOLIB:Line:26", "26", "", "8DB63C", "FFFFFF", TransportMode.BUS)
-    private val l10 = Line("FR_NAOLIB:Line:10", "10", "", "0072BC", "FFFFFF", TransportMode.BUS)
-    private val l23 = Line("FR_NAOLIB:Line:23", "23", "", "A05EB5", "FFFFFF", TransportMode.BUS)
+    private val tram2 = SampleNetwork.line("2")
+    private val c1 = SampleNetwork.line("C1")
+    private val c2 = SampleNetwork.line("C2")
+    private val l26 = SampleNetwork.line("26")
+    private val l10 = SampleNetwork.line("10")
+    private val l23 = SampleNetwork.line("23")
 
     private fun departures(line: Line, direction: Direction, vararg minutes: Int, realtime: Boolean = true) = minutes.map {
         Departure(line.id, line.shortName, "", "#${line.color}", "#${line.textColor}", line.mode, direction, now + it.minutes, now + it.minutes, isRealtime = realtime)

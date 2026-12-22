@@ -228,6 +228,8 @@ dependencies {
     testImplementation(libs.robolectric)
     testImplementation(libs.roborazzi)
     testImplementation(libs.roborazzi.compose)
+    // Freezes kotlinx Clock.System in ScreenshotTest, so a render is the same bytes at any time.
+    testImplementation(libs.mockk)
     testImplementation(platform(libs.androidx.compose.bom))
     testImplementation(libs.androidx.compose.ui.test.junit4)
     androidTestImplementation(libs.androidx.junit)

@@ -51,6 +51,7 @@ kxml2 = "2.3.0"
 # Screenshot tests (test classpath only, never in the APK): Compose rendered on the JVM.
 robolectric = "4.14.1"
 roborazzi = "1.36.0"
+mockk = "1.13.13"
 
 [libraries]
 # AndroidX core
@@ -120,6 +121,7 @@ kxml2 = { group = "net.sf.kxml", name = "kxml2", version.ref = "kxml2" }
 robolectric = { group = "org.robolectric", name = "robolectric", version.ref = "robolectric" }
 roborazzi = { group = "io.github.takahirom.roborazzi", name = "roborazzi", version.ref = "roborazzi" }
 roborazzi-compose = { group = "io.github.takahirom.roborazzi", name = "roborazzi-compose", version.ref = "roborazzi" }
+mockk = { group = "io.mockk", name = "mockk", version.ref = "mockk" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

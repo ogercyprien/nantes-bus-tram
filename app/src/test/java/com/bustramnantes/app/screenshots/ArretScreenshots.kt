@@ -14,15 +14,15 @@ import com.bustramnantes.app.domain.util.DepartureGroup
 import com.bustramnantes.app.domain.util.StopDisruptions
 import com.bustramnantes.app.presentation.stop.RealtimeStatus
 import com.bustramnantes.app.presentation.stop.StopDetailUiState
-import kotlinx.datetime.Clock
+import com.bustramnantes.app.screenshots.ScreenshotTest.Companion.SCREENSHOT_NOW
 import kotlin.time.Duration.Companion.minutes
 
 /** A hand-made stop sheet for [ScreenshotTest], close to `Arret.dc.html`. */
 internal object ArretScreenshots {
-    private val now = Clock.System.now()
-    private val c1 = Line("FR_NAOLIB:Line:C1", "C1", "Gare de Chantenay - Haluchère", "C8102E", "FFFFFF", TransportMode.BUS)
-    private val t2 = Line("FR_NAOLIB:Line:2", "2", "Orvault Grand Val - Trocardière", "E2001A", "FFFFFF", TransportMode.TRAM)
-    private val l23 = Line("FR_NAOLIB:Line:23", "23", "", "A05EB5", "FFFFFF", TransportMode.BUS)
+    private val now = SCREENSHOT_NOW
+    private val c1 = SampleNetwork.line("C1", "Gare de Chantenay - Haluchère")
+    private val t2 = SampleNetwork.line("2", "Orvault Grand Val - Trocardière")
+    private val l23 = SampleNetwork.line("23")
 
     private fun group(line: Line, code: String, name: String, vararg min: Int, rt: Boolean = true) = DepartureGroup(
         line.id, line.shortName, line.longName, "#${line.color}", "#${line.textColor}", line.mode, Direction(code, name),

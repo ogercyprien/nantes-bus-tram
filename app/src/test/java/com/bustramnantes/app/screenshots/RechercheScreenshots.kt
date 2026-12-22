@@ -14,22 +14,22 @@ import com.bustramnantes.app.presentation.search.SearchUiState
 
 /** Hand-made search states for [ScreenshotTest], close to `Recherche.dc.html` and `Recherche-Vide.dc.html`. */
 internal object RechercheScreenshots {
-    private val t1 = Line("FR_NAOLIB:Line:1", "1", "", "009A44", "FFFFFF", TransportMode.TRAM)
-    private val t2 = Line("FR_NAOLIB:Line:2", "2", "", "E2001A", "FFFFFF", TransportMode.TRAM)
-    private val t3 = Line("FR_NAOLIB:Line:3", "3", "", "0072BC", "FFFFFF", TransportMode.TRAM)
-    private val c2 = Line("FR_NAOLIB:Line:C2", "C2", "", "F39200", "FFFFFF", TransportMode.BUS)
-    private val c3 = Line("FR_NAOLIB:Line:C3", "C3", "", "8DB63C", "FFFFFF", TransportMode.BUS)
-    private val l10 = Line("FR_NAOLIB:Line:10", "10", "", "0072BC", "FFFFFF", TransportMode.BUS)
-    private val l12 = Line("FR_NAOLIB:Line:12", "12", "", "A05EB5", "FFFFFF", TransportMode.BUS)
-    private val l23 = Line("FR_NAOLIB:Line:23", "23", "", "E5007D", "FFFFFF", TransportMode.BUS)
-    private val l26 = Line("FR_NAOLIB:Line:26", "26", "", "8DB63C", "FFFFFF", TransportMode.BUS)
+    private val t1 = SampleNetwork.line("1")
+    private val t2 = SampleNetwork.line("2")
+    private val t3 = SampleNetwork.line("3")
+    private val c2 = SampleNetwork.line("C2")
+    private val c3 = SampleNetwork.line("C3")
+    private val l10 = SampleNetwork.line("10")
+    private val l12 = SampleNetwork.line("12")
+    private val l23 = SampleNetwork.line("23")
+    private val l26 = SampleNetwork.line("26")
 
     private fun stop(id: String, name: String, lines: List<Line>, favorite: Boolean = false) =
         StopSearchResult(Stop(id, name, 47.2, -1.55, lines.map { it.shortName }, false), lines, favorite)
 
     val typed = SearchUiState(
         query = "Commer",
-        lineResults = listOf(Line("FR_NAOLIB:Line:C3", "C3", "Commerce - Armor", "8DB63C", "FFFFFF", TransportMode.BUS)),
+        lineResults = listOf(SampleNetwork.line("C3", "Commerce - Armor")),
         stopResults = listOf(
             stop("c", "Commerce", listOf(t1, t2, t3, c2, c3), favorite = true),
             stop("pc", "Place du Commerce", listOf(l23)),
